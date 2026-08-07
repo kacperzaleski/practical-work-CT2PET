@@ -35,6 +35,7 @@ from model.PMRF.flow import RectifiedFlow
 from training.train_pmrf_stage1 import PosteriorMeanModule
 from training.train_flow import FlowModule
 import pmrf_common as C
+import latent_common as L
 
 
 def to01_3ch(x):
@@ -97,13 +98,31 @@ def main():
                         num_workers=args.num_workers)
     print(f'test samples: {len(ds)}  model={args.model}  K={args.num_steps}', flush=True)
 
-    pm_net = flow_net = None
+    pm_module = flow_module = None
     if args.model in ('pm', 'pmrf'):
         assert args.pm_ckpt, 'pm/pmrf needs --pm-ckpt'
-        pm_net = PosteriorMeanModule.load_from_checkpoint(args.pm_ckpt, map_location=device).net.eval()
+        pm_module = PosteriorMeanModule.load_from_checkpoint(args.pm_ckpt, map_location=device).eval()
     if args.model in ('rf', 'pmrf', 'cond'):
         assert args.flow_ckpt, f'{args.model} needs --flow-ckpt'
-        flow_net = FlowModule.load_from_checkpoint(args.flow_ckpt, map_location=device).net.eval()
+        flow_module = FlowModule.load_from_checkpoint(args.flow_ckpt, map_location=device).eval()
+
+    # Infer the working space from the loaded checkpoint(s); grab the frozen VQGAN if latent so
+    # CT/PET are encoded and predictions decoded back to pixels for the shared [-1,1] ruler.
+    space, vqgan = 'pixel', None
+    for m in (flow_module, pm_module):
+        if m is not None and getattr(m, 'space', 'pixel') == 'latent':
+            space, vqgan = 'latent', m.vqgan
+            break
+    pm_net = pm_module.net.eval() if pm_module is not None else None
+    flow_net = flow_module.net.eval() if flow_module is not None else None
+
+    def enc(x):
+        return L.vq_encode(vqgan, x) if space == 'latent' else x
+
+    def dec(z):
+        return L.vq_decode(vqgan, z) if space == 'latent' else z
+
+    print(f'space={space}', flush=True)
     flow = RectifiedFlow(sigma_s=args.sigma_s)
 
     psnr = PeakSignalNoiseRatio(data_range=2.0)
@@ -128,17 +147,18 @@ def main():
     saved = False
     for (pet, names), (ct, _) in loader:
         ct, pet = ct.to(device), pet.to(device)
+        c = enc(ct)  # working-space condition (pixel = identity, latent = VQGAN encode)
         if args.model == 'pm':
-            pred = pm_net(ct)
+            out = pm_net(c)
         elif args.model == 'cond':
-            # concat-conditioned flow: from pure noise, CT enters via the channel
-            z0 = torch.randn_like(pet)
-            pred = flow.euler_sample(flow_net, z0, args.num_steps, cond=ct)
+            # concat-conditioned flow: from pure noise, CT enters via the channel(s)
+            z0 = torch.randn_like(c)
+            out = flow.euler_sample(flow_net, z0, args.num_steps, cond=c)
         else:
-            base = pm_net(ct) if args.model == 'pmrf' else ct
+            base = pm_net(c) if args.model == 'pmrf' else c
             z0 = flow.perturb(base)
-            pred = flow.euler_sample(flow_net, z0, args.num_steps)
-        pred = pred.clamp(-1, 1)
+            out = flow.euler_sample(flow_net, z0, args.num_steps)
+        pred = dec(out).clamp(-1, 1)  # back to 1x64x64 pixels
 
         se_sum += torch.sum((pred - pet) ** 2).item()
         n_pix += pet.numel()

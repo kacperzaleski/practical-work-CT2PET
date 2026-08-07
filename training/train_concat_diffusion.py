@@ -31,13 +31,21 @@ import pmrf_common as C
 
 class ConcatDiffusionModule(pl.LightningModule):
     def __init__(self, vqgan_params, unet_params, diff_params, lr=5e-4,
-                 max_epochs=100, print_every=20):
+                 max_epochs=100, print_every=20, pixel=False):
         super().__init__()
         self.save_hyperparameters()
-        # Frozen VQGAN (loads its own ckpt via VQModel.__init__ -> init_from_ckpt).
-        self.vqgan = VQModel(**vars(dict2namespace(vqgan_params))).eval()
-        for p in self.vqgan.parameters():
-            p.requires_grad_(False)
+        # pixel=True is the pixel-space cell of the ablation: the DDPM runs directly on the
+        # 1x64x64 images with the CT image concatenated (no VQGAN, no latent scaling). The
+        # GaussianDiffusion and UNetModel code are shape/channel-agnostic, so only encode/decode
+        # and _latents change (config sets in_channels=2, out_channels=1, image_size=64).
+        self.pixel = pixel
+        if not pixel:
+            # Frozen VQGAN (loads its own ckpt via VQModel.__init__ -> init_from_ckpt).
+            self.vqgan = VQModel(**vars(dict2namespace(vqgan_params))).eval()
+            for p in self.vqgan.parameters():
+                p.requires_grad_(False)
+        else:
+            self.vqgan = None
         self.unet = UNetModel(**unet_params)
         self.diffusion = GaussianDiffusion(
             num_timesteps=diff_params['num_timesteps'],
@@ -57,11 +65,15 @@ class ConcatDiffusionModule(pl.LightningModule):
     # encode, normalize_latent=False; quantize on decode). ---
     @torch.no_grad()
     def encode(self, x):
+        if self.pixel:
+            return x
         h = self.vqgan.encoder(x)
         return self.vqgan.quant_conv(h)
 
     @torch.no_grad()
     def decode(self, latent):
+        if self.pixel:
+            return latent
         quant, _, _ = self.vqgan.quantize(latent)
         return self.vqgan.decode(quant)
 
@@ -75,7 +87,10 @@ class ConcatDiffusionModule(pl.LightningModule):
             x0 = self.encode(pet)
             cond = self.encode(ct)
         if not self._scale_set:
-            self.scale_factor.fill_(1.0 / x0.std().clamp(min=1e-6))
+            # Pixel data is already in [-1,1]; keep scale_factor=1 (textbook pixel DDPM). Only
+            # the LDM latent needs the 1/std normalization.
+            if not self.pixel:
+                self.scale_factor.fill_(1.0 / x0.std().clamp(min=1e-6))
             self._scale_set = True
             print(f'[concatdiff] scale_factor = {self.scale_factor.item():.4f}', flush=True)
         return x0 * self.scale_factor, cond * self.scale_factor
@@ -117,6 +132,10 @@ def main():
     parser.set_defaults(config='config/ConcatDiff-autoPET-fb64.yaml')
     parser.add_argument('--ckpt-dir', default='checkpoints/ConcatDiff',
                         help='where to write checkpoints (use a fresh dir for the GAN-VQGAN rerun)')
+    parser.add_argument('--pixel', action='store_true',
+                        help='pixel-space cell of the ablation: run the DDPM directly on 1x64x64 '
+                             'images (no VQGAN). Requires a config with UNetParams in=2/out=1/'
+                             'image_size=64 (config/ConcatDiff-autoPET-fb64-pixel.yaml).')
     args = parser.parse_args()
     pl.seed_everything(args.seed)
 
@@ -130,7 +149,7 @@ def main():
     diff_params = dict(cfg['model']['diffusion'])
     model = ConcatDiffusionModule(vqgan_params, unet_params, diff_params,
                                   lr=args.lr, max_epochs=args.max_epochs,
-                                  print_every=args.print_every)
+                                  print_every=args.print_every, pixel=args.pixel)
     n_unet = sum(p.numel() for p in model.unet.parameters())
     print(f'UNet denoiser params: {n_unet / 1e6:.2f}M (lighter than CPDM by design)', flush=True)
 

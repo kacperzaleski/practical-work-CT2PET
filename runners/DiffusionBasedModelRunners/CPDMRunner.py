@@ -11,6 +11,7 @@ from Register import Registers
 from model.BrownianBridge.BrownianBridgeModel import BrownianBridgeModel
 from model.BrownianBridge.LatentBrownianBridgeModel import LatentBrownianBridgeModel
 from model.BrownianBridge.CT2PETDiffusionModel import CT2PETDiffusionModel
+from model.BrownianBridge.CT2PETPixelDiffusionModel import CT2PETPixelDiffusionModel
 from runners.DiffusionBasedModelRunners.DiffusionBaseRunner import DiffusionBaseRunner
 from runners.utils import weights_init, get_optimizer, get_dataset, make_dir, get_image_grid, save_single_image
 from tqdm.autonotebook import tqdm
@@ -264,6 +265,8 @@ class CPDMRunner(DiffusionBaseRunner):
             bbdmnet = LatentBrownianBridgeModel(config.model).to(config.training.device[0])
         elif config.model.model_type == "CPDM":
             bbdmnet = CT2PETDiffusionModel(config.model).to(config.training.device[0])
+        elif config.model.model_type == "CPDM_pixel":
+            bbdmnet = CT2PETPixelDiffusionModel(config.model).to(config.training.device[0])
         else:
             raise NotImplementedError
         bbdmnet.apply(weights_init)
