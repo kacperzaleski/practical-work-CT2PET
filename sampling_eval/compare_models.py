@@ -31,6 +31,7 @@ import sys as _sys, pathlib as _pathlib
 _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parent.parent))
 import argparse
 import glob
+import json
 import os
 
 import numpy as np
@@ -41,26 +42,62 @@ from stats_common import (cluster_bootstrap_ci, paired_cluster_bootstrap,
 
 TIERS = {'global': None, 'active': 0.5, 'lesion': 2.5}
 
+# Factor fields for the 2x2x2 design (family x conditioning x space), keyed by model name.
+# Drives the JSON dump that the results figures/tables read. Anchors have conditioning='n/a'.
+MODEL_FACTORS = {
+    'cpdm_lat':       dict(family='diffusion', conditioning='bridge',  space='latent'),
+    'cpdm_pix':       dict(family='diffusion', conditioning='bridge',  space='pixel'),
+    'concatdiff_lat': dict(family='diffusion', conditioning='concat',  space='latent'),
+    'concatdiff_pix': dict(family='diffusion', conditioning='concat',  space='pixel'),
+    'pmrf_lat':       dict(family='flow',      conditioning='pm-init', space='latent'),
+    'pmrf_pix':       dict(family='flow',      conditioning='pm-init', space='pixel'),
+    'cflow_lat':      dict(family='flow',      conditioning='concat',  space='latent'),
+    'cflow_pix':      dict(family='flow',      conditioning='concat',  space='pixel'),
+    'pm_pix':         dict(family='anchor',    conditioning='n/a',     space='pixel'),
+    'pm_lat':         dict(family='anchor',    conditioning='n/a',     space='latent'),
+}
+
 # Pre-registered contrasts: (label, hypothesis, model_a, model_b, tier, metric, better)
 # 'better' = the direction the hypothesis predicts A beats B. Tests are two-sided; the
 # direction only documents the prediction. The posterior-mean anchor (pm) is deliberately
 # NOT contrasted on SSIM — it is the distortion extreme and is expected to win there; the
 # hypotheses concern the *generators* and the perception axis.
+# 2x2x2 design. Tests are two-sided; 'better' documents the predicted direction for A beating B.
+# Holm correction is applied WITHIN each hypothesis family (grouped by the 'hyp' field), not across
+# all contrasts, to preserve power. H5 (blob-vs-focal) is retired; the focal maps are shown neutrally.
 CONTRASTS = [
-    # H2 — paradigm-native vs concatenation, WITHIN each family:
-    ('H2-flow: PMRF vs concat-flow (lesion SSIM)', 'H2', 'pmrf', 'cond',       'lesion', 'ssim', 'higher'),
-    ('H2-flow: PMRF vs concat-flow (KID)',         'H2', 'pmrf', 'cond',       'global', 'kid',  'lower'),
-    ('H2-diff: CPDM vs concat-diff (lesion SSIM)', 'H2', 'cpdm', 'concatdiff', 'lesion', 'ssim', 'higher'),
-    ('H2-diff: CPDM vs concat-diff (KID)',         'H2', 'cpdm', 'concatdiff', 'global', 'kid',  'lower'),
-    # H3 — PMRF is best knee: best perception AND best distortion AMONG THE GENERATORS:
-    ('H3: PMRF vs concat-flow (KID)',              'H3', 'pmrf', 'cond',       'global', 'kid',  'lower'),
-    ('H3: PMRF vs concat-diff (KID)',              'H3', 'pmrf', 'concatdiff', 'global', 'kid',  'lower'),
-    ('H3: PMRF vs CPDM (KID)',                     'H3', 'pmrf', 'cpdm',       'global', 'kid',  'lower'),
-    ('H3: PMRF vs concat-flow (active SSIM)',      'H3', 'pmrf', 'cond',       'active', 'ssim', 'higher'),
-    ('H3: PMRF vs concat-diff (active SSIM)',      'H3', 'pmrf', 'concatdiff', 'active', 'ssim', 'higher'),
-    # H5 — conditioning quality: focal-corrected CPDM vs uninformative blob:
-    ('H5: CPDM-focal vs blob (active SSIM)',       'H5', 'cpdm', 'cpdm_blob',  'active', 'ssim', 'higher'),
-    ('H5: CPDM-focal vs blob (KID)',               'H5', 'cpdm', 'cpdm_blob',  'global', 'kid',  'lower'),
+    # H2 — paradigm-native vs concatenation, WITHIN each family AND WITHIN each space:
+    ('H2 diff/latent: CPDM vs concatdiff (lesion SSIM)', 'H2', 'cpdm_lat', 'concatdiff_lat', 'lesion', 'ssim', 'higher'),
+    ('H2 diff/latent: CPDM vs concatdiff (KID)',         'H2', 'cpdm_lat', 'concatdiff_lat', 'global', 'kid',  'lower'),
+    ('H2 diff/pixel: CPDM vs concatdiff (lesion SSIM)',  'H2', 'cpdm_pix', 'concatdiff_pix', 'lesion', 'ssim', 'higher'),
+    ('H2 diff/pixel: CPDM vs concatdiff (KID)',          'H2', 'cpdm_pix', 'concatdiff_pix', 'global', 'kid',  'lower'),
+    ('H2 flow/latent: PMRF vs cflow (lesion SSIM)',      'H2', 'pmrf_lat', 'cflow_lat',      'lesion', 'ssim', 'higher'),
+    ('H2 flow/latent: PMRF vs cflow (KID)',              'H2', 'pmrf_lat', 'cflow_lat',      'global', 'kid',  'lower'),
+    ('H2 flow/pixel: PMRF vs cflow (lesion SSIM)',       'H2', 'pmrf_pix', 'cflow_pix',      'lesion', 'ssim', 'higher'),
+    ('H2 flow/pixel: PMRF vs cflow (KID)',               'H2', 'pmrf_pix', 'cflow_pix',      'global', 'kid',  'lower'),
+    # H3 — PMRF is the best knee AMONG GENERATORS, WITHIN each space (KID + active SSIM):
+    ('H3 latent: PMRF vs cflow (KID)',                   'H3', 'pmrf_lat', 'cflow_lat',      'global', 'kid',  'lower'),
+    ('H3 latent: PMRF vs concatdiff (KID)',              'H3', 'pmrf_lat', 'concatdiff_lat', 'global', 'kid',  'lower'),
+    ('H3 latent: PMRF vs CPDM (KID)',                    'H3', 'pmrf_lat', 'cpdm_lat',       'global', 'kid',  'lower'),
+    ('H3 pixel: PMRF vs cflow (KID)',                    'H3', 'pmrf_pix', 'cflow_pix',      'global', 'kid',  'lower'),
+    ('H3 pixel: PMRF vs concatdiff (KID)',               'H3', 'pmrf_pix', 'concatdiff_pix', 'global', 'kid',  'lower'),
+    ('H3 pixel: PMRF vs CPDM (KID)',                     'H3', 'pmrf_pix', 'cpdm_pix',       'global', 'kid',  'lower'),
+    ('H3 latent: PMRF vs cflow (active SSIM)',           'H3', 'pmrf_lat', 'cflow_lat',      'active', 'ssim', 'higher'),
+    ('H3 pixel: PMRF vs cflow (active SSIM)',            'H3', 'pmrf_pix', 'cflow_pix',      'active', 'ssim', 'higher'),
+    # H6 — representation: each architecture PIXEL vs LATENT. Prediction: pixel wins distortion/lesion
+    # (lower lesion MAE, higher lesion SSIM), latent wins perception (lower KID => pixel higher KID).
+    ('H6 CPDM: pixel vs latent (lesion SSIM)',           'H6', 'cpdm_pix', 'cpdm_lat',             'lesion', 'ssim', 'higher'),
+    ('H6 CPDM: pixel vs latent (lesion MAE)',            'H6', 'cpdm_pix', 'cpdm_lat',             'lesion', 'mae',  'lower'),
+    ('H6 CPDM: pixel vs latent (KID)',                   'H6', 'cpdm_pix', 'cpdm_lat',             'global', 'kid',  'higher'),
+    ('H6 concatdiff: pixel vs latent (lesion SSIM)',     'H6', 'concatdiff_pix', 'concatdiff_lat', 'lesion', 'ssim', 'higher'),
+    ('H6 concatdiff: pixel vs latent (lesion MAE)',      'H6', 'concatdiff_pix', 'concatdiff_lat', 'lesion', 'mae',  'lower'),
+    ('H6 concatdiff: pixel vs latent (KID)',             'H6', 'concatdiff_pix', 'concatdiff_lat', 'global', 'kid',  'higher'),
+    ('H6 PMRF: pixel vs latent (lesion SSIM)',           'H6', 'pmrf_pix', 'pmrf_lat',             'lesion', 'ssim', 'higher'),
+    ('H6 PMRF: pixel vs latent (lesion MAE)',            'H6', 'pmrf_pix', 'pmrf_lat',             'lesion', 'mae',  'lower'),
+    ('H6 PMRF: pixel vs latent (KID)',                   'H6', 'pmrf_pix', 'pmrf_lat',             'global', 'kid',  'higher'),
+    ('H6 cflow: pixel vs latent (lesion SSIM)',          'H6', 'cflow_pix', 'cflow_lat',           'lesion', 'ssim', 'higher'),
+    ('H6 cflow: pixel vs latent (lesion MAE)',           'H6', 'cflow_pix', 'cflow_lat',           'lesion', 'mae',  'lower'),
+    ('H6 cflow: pixel vs latent (KID)',                  'H6', 'cflow_pix', 'cflow_lat',           'global', 'kid',  'higher'),
 ]
 
 
@@ -167,6 +204,8 @@ def main():
     p.add_argument('--kid', action='store_true', help='compute KID/FID (loads InceptionV3).')
     p.add_argument('--n-boot', type=int, default=2000)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--out-json', type=str, default='results/eval/metrics_2x2x2.json',
+                   help='persist per-model metrics (point + CI) and contrasts here for the figures.')
     args = p.parse_args()
 
     models = {}
@@ -221,26 +260,36 @@ def main():
             feats[name] = inception_features(imgs)
 
     # ---- per-model table (CIs) ----
+    results = {'meta': {'slices': len(common), 'patients': int(n_pat), 'models': list(models)},
+               'models': {}, 'contrasts': []}
     print('=== Per-model metrics (point [95% CI], patient-clustered bootstrap) ===')
-    hdr = f'{"model":11s}  {"global SSIM":>22s}  {"active SSIM":>22s}  {"lesion SSIM":>22s}'
+    hdr = f'{"model":15s}  {"global SSIM":>22s}  {"active SSIM":>22s}  {"lesion SSIM":>22s}'
     if args.kid:
         hdr += f'  {"KID x1e3":>20s}  {"FID":>7s}'
     print(hdr); print('-' * len(hdr))
     for name in models:
-        row = f'{name:11s}'
+        entry = {'factors': MODEL_FACTORS.get(name, {}), 'tiers': {}}
+        row = f'{name:15s}'
         for t in ('global', 'active', 'lesion'):
-            pt, lo, hi = cluster_bootstrap_ci(per[name][t]['ssim'], patients,
-                                              n_boot=args.n_boot, seed=args.seed)
-            row += f'  {fmt_ci(pt, lo, hi, 4):>22s}'
+            spt, slo, shi = cluster_bootstrap_ci(per[name][t]['ssim'], patients,
+                                                 n_boot=args.n_boot, seed=args.seed)
+            mpt, mlo, mhi = cluster_bootstrap_ci(per[name][t]['mae'], patients,
+                                                 n_boot=args.n_boot, seed=args.seed)
+            entry['tiers'][t] = {'ssim': [spt, slo, shi], 'mae': [mpt, mlo, mhi]}
+            row += f'  {fmt_ci(spt, slo, shi, 4):>22s}'
         if args.kid:
             kpt, klo, khi = kid_ci(gt_feat, feats[name], patients)
+            fid = fid_from_features(gt_feat, feats[name])
+            entry['kid_x1e3'] = [kpt*1e3, klo*1e3, khi*1e3]
+            entry['fid'] = fid
             row += f'  {fmt_ci(kpt*1e3, klo*1e3, khi*1e3, 2):>20s}'
-            row += f'  {fid_from_features(gt_feat, feats[name]):7.1f}'
+            row += f'  {fid:7.1f}'
+        results['models'][name] = entry
         print(row)
 
-    # ---- pre-registered contrasts ----
-    print('\n=== Pre-registered contrasts (paired patient bootstrap; Holm-corrected) ===')
-    rows, pvals = [], []
+    # ---- pre-registered contrasts (Holm within each hypothesis family) ----
+    print('\n=== Pre-registered contrasts (paired patient bootstrap; Holm within hypothesis) ===')
+    rows = []
     for label, hyp, a, b, tier, metric, better in CONTRASTS:
         if a not in models or b not in models:
             continue
@@ -249,28 +298,45 @@ def main():
                 continue
             r = paired_kid_bootstrap(gt_feat, feats[a], gt_feat, feats[b], patients)
             delta, lo, hi, pp = r['delta'] * 1e3, r['lo'] * 1e3, r['hi'] * 1e3, r['p']
-            wp = np.nan
-            scale = 'x1e3'
+            wp = np.nan; scale = 'x1e3'
         else:
             va, vb = per[a][tier][metric], per[b][tier][metric]
             r = paired_cluster_bootstrap(va, vb, patients, n_boot=args.n_boot, seed=args.seed)
             delta, lo, hi, pp = r['delta'], r['lo'], r['hi'], r['p']
-            _, wp = wilcoxon_signed_rank(va, vb)
-            scale = ''
-        rows.append((label, hyp, delta, lo, hi, pp, wp, scale))
-        pvals.append(pp)
-    p_holm = holm_correction(pvals) if pvals else []
+            _, wp = wilcoxon_signed_rank(va, vb); scale = ''
+        rows.append(dict(label=label, hyp=hyp, a=a, b=b, tier=tier, metric=metric, better=better,
+                         delta=delta, lo=lo, hi=hi, p_boot=pp, p_wilcox=wp, scale=scale))
+    # Holm-correct within each hypothesis family separately, to preserve power.
+    from collections import defaultdict
+    p_holm = [np.nan] * len(rows)
+    groups = defaultdict(list)
+    for i, r in enumerate(rows):
+        groups[r['hyp']].append(i)
+    for _hyp, idxs in groups.items():
+        for i, ph in zip(idxs, holm_correction([rows[i]['p_boot'] for i in idxs])):
+            p_holm[i] = ph
 
-    print(f'{"contrast":38s} {"H":3s} {"delta":>9s} {"95% CI":>20s} {"p_boot":>8s} '
+    print(f'{"contrast":50s} {"H":3s} {"delta":>9s} {"95% CI":>20s} {"p_boot":>8s} '
           f'{"p_holm":>8s} {"p_wilcox":>9s}')
-    print('-' * 100)
-    for (label, hyp, delta, lo, hi, pp, wp, scale), ph in zip(rows, p_holm):
+    print('-' * 112)
+    for r, ph in zip(rows, p_holm):
         sig = '*' if ph < 0.05 else ' '
-        wtxt = f'{wp:.1e}' if not np.isnan(wp) else '   -   '
-        print(f'{label:38s} {hyp:3s} {delta:9.4f} [{lo:8.4f},{hi:8.4f}] '
-              f'{pp:8.4f} {ph:7.4f}{sig} {wtxt:>9s}  {scale}')
-    print('\n(* Holm-adjusted p < 0.05.  KID deltas are x1e3.  '
+        wtxt = f'{r["p_wilcox"]:.1e}' if not np.isnan(r['p_wilcox']) else '   -   '
+        print(f'{r["label"]:50s} {r["hyp"]:3s} {r["delta"]:9.4f} [{r["lo"]:8.4f},{r["hi"]:8.4f}] '
+              f'{r["p_boot"]:8.4f} {ph:7.4f}{sig} {wtxt:>9s}  {r["scale"]}')
+        r['p_holm'] = ph
+        results['contrasts'].append({k: (None if isinstance(v, float) and np.isnan(v) else v)
+                                     for k, v in r.items()})
+    print('\n(* Holm-adjusted p < 0.05, within hypothesis family.  KID deltas are x1e3.  '
           'SSIM higher=better, KID/MAE lower=better.)')
+
+    # ---- persist per-model metrics + contrasts for the results figures/tables ----
+    if args.out_json:
+        os.makedirs(os.path.dirname(args.out_json) or '.', exist_ok=True)
+        with open(args.out_json, 'w') as f:
+            json.dump(results, f, indent=2, default=float)
+        print(f'\n[saved] {args.out_json}  '
+              f'({len(results["models"])} models, {len(results["contrasts"])} contrasts)')
 
 
 if __name__ == '__main__':

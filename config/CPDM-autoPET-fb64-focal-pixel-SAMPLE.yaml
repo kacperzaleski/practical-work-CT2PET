@@ -8,17 +8,17 @@
 #     out_channels: 1  (pixel PET, single channel).
 #   - CondStageParams.n_stages: 0  -> the 64x64 maps are kept at 64x64 (only a 1x1 channel remap),
 #     not downsampled 64 -> 16 as in the latent model.
-#   - No VQGAN is loaded (the model ignores the VQGAN block). model_name: CPDM_ganvq_focal_pixel.
+#   - No VQGAN is loaded (the model ignores the VQGAN block). model_name: CPDM_pixel_focal.
 # This is the SLOWEST model to train (64^2 diffusion, 1000 timesteps, CPU).
 #
 # Launch FROM SCRATCH (detached):
-#   setsid nohup .venv/bin/python main.py -c config/CPDM-autoPET-fb64-ganvq-focal-pixel.yaml \
-#       -t --gpu_ids -1 --save_top < /dev/null > logs/cpdm_ganvq_focal_pixel.log 2>&1 &
+#   setsid nohup .venv/bin/python main.py -c config/CPDM-autoPET-fb64-focal-pixel.yaml \
+#       -t --gpu_ids -1 --save_top < /dev/null > logs/cpdm_pixel_focal.log 2>&1 &
 #
 # Test sampling (same focal attention-map gotcha: temporarily point attention_map_val_path at
 # .../test/AttentionMaps_focal during --sample_to_eval, then revert -- see NOTES_BA.md §9.4):
-#   python main.py -c config/CPDM-autoPET-fb64-ganvq-focal-pixel.yaml --sample_to_eval --gpu_ids -1 \
-#       --resume_model results/CT2PET_autoPET_fullbody/CPDM_ganvq_focal_pixel/checkpoint/top_model_*.pth
+#   python main.py -c config/CPDM-autoPET-fb64-focal-pixel.yaml --sample_to_eval --gpu_ids -1 \
+#       --resume_model results/CT2PET_autoPET_fullbody/CPDM_pixel_focal/checkpoint/top_model_*.pth
 
 data:
   dataset_name: 'CT2PET_autoPET_fullbody'
@@ -144,9 +144,9 @@ model:
   only_load_latent_mean_std: False
 
   attention_map_train_path: '/home/kacperzaleski/Projects/practical-work-CT2PET/data/processed_fullbody/train/AttentionMaps_focal'
-  attention_map_val_path: '/home/kacperzaleski/Projects/practical-work-CT2PET/data/processed_fullbody/val/AttentionMaps_focal'
+  attention_map_val_path: '/home/kacperzaleski/Projects/practical-work-CT2PET/data/processed_fullbody/test/AttentionMaps_focal'
 
-  model_name: CPDM_ganvq_focal_pixel
+  model_name: CPDM_pixel_focal
   model_type: CPDM_pixel
 
 runner: CPDMRunner
@@ -180,13 +180,13 @@ testing:
     - psnr
 
 paths:
-  results_dir: '/home/kacperzaleski/Projects/practical-work-CT2PET/results/CPDM_fb64_ganvq_focal_pixel'
-  checkpoint_dir: '/home/kacperzaleski/Projects/practical-work-CT2PET/checkpoints/CPDM_fb64_ganvq_focal_pixel'
-  log_dir: '/home/kacperzaleski/Projects/practical-work-CT2PET/logs/CPDM_fb64_ganvq_focal_pixel'
+  results_dir: '/home/kacperzaleski/Projects/practical-work-CT2PET/results/CPDM_fb64_pixel_focal'
+  checkpoint_dir: '/home/kacperzaleski/Projects/practical-work-CT2PET/checkpoints/CPDM_fb64_pixel_focal'
+  log_dir: '/home/kacperzaleski/Projects/practical-work-CT2PET/logs/CPDM_fb64_pixel_focal'
 
 wandb:
   project: 'CT2PET-CPDM'
   entity: null
-  name: 'CPDM-ganvq-focal-pixel-fromscratch'
+  name: 'CPDM-pixel-focal-fromscratch'
   notes: 'CPDM Brownian bridge in PIXEL space on focal-SUV>2.0 maps; shared 12-patient test manifest'
   log_frequency: 100

@@ -58,6 +58,15 @@ class ConcatDiffusionModule(pl.LightningModule):
         # LDM-style latent scaling: set on the first training batch, persisted as a
         # buffer so sampling reuses it. (On resume it reloads; recompute is skipped.)
         self.register_buffer('scale_factor', torch.tensor(1.0))
+        # Pixel space needs full standardisation (centre + unit variance), not just 1/std. PET is
+        # ~98% background, so its pixel mean is far from zero (~-0.98) and its std is tiny (~0.06);
+        # a standard eps-DDPM noise schedule assumes ~unit-variance, zero-mean data, so the raw
+        # pixels must be standardised (x0 and the CT condition separately) or the reverse process
+        # diverges. The VQGAN supplies this implicitly in latent space; here it is made explicit.
+        self.register_buffer('x0_mean', torch.tensor(0.0))
+        self.register_buffer('x0_std', torch.tensor(1.0))
+        self.register_buffer('cond_mean', torch.tensor(0.0))
+        self.register_buffer('cond_std', torch.tensor(1.0))
         self._scale_set = False
         self._t = time.time()
 
@@ -87,13 +96,35 @@ class ConcatDiffusionModule(pl.LightningModule):
             x0 = self.encode(pet)
             cond = self.encode(ct)
         if not self._scale_set:
-            # Pixel data is already in [-1,1]; keep scale_factor=1 (textbook pixel DDPM). Only
-            # the LDM latent needs the 1/std normalization.
-            if not self.pixel:
+            if self.pixel:
+                self.x0_mean.fill_(x0.mean()); self.x0_std.fill_(x0.std().clamp(min=1e-6))
+                self.cond_mean.fill_(cond.mean()); self.cond_std.fill_(cond.std().clamp(min=1e-6))
+                print(f'[concatdiff-pixel] standardise x0 mean={self.x0_mean.item():.4f} '
+                      f'std={self.x0_std.item():.4f}; cond mean={self.cond_mean.item():.4f} '
+                      f'std={self.cond_std.item():.4f}', flush=True)
+            else:
                 self.scale_factor.fill_(1.0 / x0.std().clamp(min=1e-6))
+                print(f'[concatdiff] scale_factor = {self.scale_factor.item():.4f}', flush=True)
             self._scale_set = True
-            print(f'[concatdiff] scale_factor = {self.scale_factor.item():.4f}', flush=True)
+        if self.pixel:
+            return (x0 - self.x0_mean) / self.x0_std, (cond - self.cond_mean) / self.cond_std
         return x0 * self.scale_factor, cond * self.scale_factor
+
+    @torch.no_grad()
+    def cond_input(self, ct):
+        """CT image -> conditioning tensor the UNet expects (standardised for pixel, scaled for
+        latent). Mirrors the cond branch of _latents so the sampler matches training exactly."""
+        cond = self.encode(ct)
+        if self.pixel:
+            return (cond - self.cond_mean) / self.cond_std
+        return cond * self.scale_factor
+
+    @torch.no_grad()
+    def to_image(self, sample):
+        """Model sample -> [-1,1] PET image (undo x0 standardisation/scaling, then decode)."""
+        if self.pixel:
+            return sample * self.x0_std + self.x0_mean
+        return self.decode(sample / self.scale_factor)
 
     def training_step(self, batch, batch_idx):
         ct, pet = self._unpack(batch)
@@ -152,6 +183,25 @@ def main():
                                   print_every=args.print_every, pixel=args.pixel)
     n_unet = sum(p.numel() for p in model.unet.parameters())
     print(f'UNet denoiser params: {n_unet / 1e6:.2f}M (lighter than CPDM by design)', flush=True)
+
+    # Pixel: precompute standardisation stats over ~50 batches (first-batch std is far too noisy
+    # for background-dominated PET) and freeze them into the buffers before training. Persisted in
+    # the checkpoint, so sampling reuses the identical transform.
+    if args.pixel:
+        n = 0; sx = sx2 = sc = sc2 = 0.0
+        for i, ((pet, _), (ct, _)) in enumerate(train_loader):
+            n += pet.numel()
+            sx += float(pet.sum()); sx2 += float((pet ** 2).sum())
+            sc += float(ct.sum());  sc2 += float((ct ** 2).sum())
+            if i >= 49:
+                break
+        xm = sx / n; xs = max((sx2 / n - xm ** 2) ** 0.5, 1e-6)
+        cm = sc / n; cs = max((sc2 / n - cm ** 2) ** 0.5, 1e-6)
+        model.x0_mean.fill_(xm); model.x0_std.fill_(xs)
+        model.cond_mean.fill_(cm); model.cond_std.fill_(cs)
+        model._scale_set = True
+        print(f'[concatdiff-pixel] standardisation over {n} px: '
+              f'x0 mean={xm:.4f} std={xs:.4f}; cond mean={cm:.4f} std={cs:.4f}', flush=True)
 
     ckpt_dir = args.ckpt_dir
     os.makedirs(ckpt_dir, exist_ok=True)
