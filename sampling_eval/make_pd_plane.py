@@ -96,10 +96,7 @@ def main():
     draw(ax[1, 1], pts, 'mae', 'fid', 'distortion:  global MAE', 'perception:  FID')
     h, l = ax[0, 0].get_legend_handles_labels()
     fig.legend(h, l, loc='upper center', ncol=5, fontsize=9, frameon=False, bbox_to_anchor=(0.5, 0.99))
-    fig.suptitle('Perception--distortion plane (lower-left is best). Filled = pixel, open = latent; '
-                 'tie-line = the space effect.\nError bars = patient-clustered 95% CI; FID point-only.',
-                 fontsize=11, y=0.95)
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
     os.makedirs('thesis/figures', exist_ok=True)
     fig.savefig(OUT, dpi=130, bbox_inches='tight')
     print('wrote', OUT)

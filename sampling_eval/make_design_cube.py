@@ -72,9 +72,7 @@ def main():
     ax2 = fig.add_subplot(1, 2, 2, projection='3d')
     draw(ax2, models, lambda m: m['tiers']['lesion']['ssim'][0], 'lesion SSIM (higher=better)',
          'viridis', 'Distortion (lesion SSIM)')
-    fig.suptitle('The 2$\\times$2$\\times$2 design cube: eight models at the vertices of '
-                 'family $\\times$ conditioning $\\times$ space', fontsize=12)
-    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    fig.tight_layout()
     os.makedirs('thesis/figures', exist_ok=True)
     fig.savefig(OUT, dpi=130, bbox_inches='tight')
     print('wrote', OUT)

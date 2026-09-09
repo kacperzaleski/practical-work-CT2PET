@@ -67,19 +67,23 @@ def pick_spread(cands, k):
     return out
 
 
-def render(models, out):
-    # slices common to CT, GT, and every model column in this family
+def shared_rows(all_dirs):
+    """One row set for BOTH family figures, so Figs 8 and 9 show identical slices and can be
+    compared across families. Slices common to CT, GT, and every model of every family; the
+    N_ROWS highest GT-lesion-fraction, spread across patients."""
     names = set(os.path.basename(f) for f in glob.glob(os.path.join(GT_DIR, '*.npy')))
     names &= set(os.path.basename(f) for f in glob.glob(os.path.join(CT_DIR, '*.npy')))
-    for _lbl, d in models:
+    for d in all_dirs:
         names &= set(os.path.basename(f) for f in glob.glob(os.path.join(d, '*.npy')))
     names = sorted(names)
     if not names:
-        raise SystemExit(f'no common slices for {out}')
+        raise SystemExit('no common slices across all models')
     frac = [(nm, float((load01(os.path.join(GT_DIR, nm)) * SUV_MAX > 2.5).mean())) for nm in names]
     frac.sort(key=lambda x: x[1], reverse=True)
-    rows = pick_spread([nm for nm, _ in frac], N_ROWS)
+    return pick_spread([nm for nm, _ in frac], N_ROWS)
 
+
+def render(models, out, rows):
     cols = ['CT'] + [lbl for lbl, _ in models] + ['Ground\ntruth']
     fig, axes = plt.subplots(len(rows), len(cols), figsize=(1.9 * len(cols), 2.0 * len(rows)))
     if len(rows) == 1:
@@ -106,8 +110,11 @@ def render(models, out):
 
 
 def main():
+    all_dirs = [d for _out, models in FAMILIES.values() for _lbl, d in models]
+    rows = shared_rows(all_dirs)
+    print('shared rows:', [patient(n) for n in rows])
     for fam, (out, models) in FAMILIES.items():
-        render(models, out)
+        render(models, out, rows)
 
 
 if __name__ == '__main__':

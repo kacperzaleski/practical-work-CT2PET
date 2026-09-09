@@ -10,8 +10,6 @@
 % Compile in Overleaf (pdfLaTeX + biber). Keep the folder layout, or copy
 % References.bib next to this file and drop the ../practical_work/ prefix below.
 %
-% (No \todo placeholders remain in the body; the \todo macro is kept for drafting only.)
-
 \documentclass[11pt,a4paper]{article}
 
 \usepackage[utf8]{inputenc}
@@ -39,8 +37,7 @@
 \addbibresource{../practical_work/References.bib}
 \addbibresource{thesis-extra.bib}
 
-\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
-\newcommand{\num}[1]{#1}
+\newcommand{\num}[1]{#1}  % passthrough: numbers render as written (no siunitx dependency)
 
 % ---- JKU-style cover page (edit the fields below) ----
 \newcommand{\thesistitle}{Generative Architectures for CT-to-PET Image Translation}
@@ -50,7 +47,8 @@
 \newcommand{\thesisprogram}{Artificial Intelligence}                    
 \newcommand{\thesisinstitute}{Institute of Machine Learning}
 \newcommand{\thesissupervisor}{Ass.-Prof.\ Erich Kobler}
-\newcommand{\thesisdate}{July~2026}
+\newcommand{\thesismatric}{k12215861}
+\newcommand{\thesisdate}{September~2026}
 
 \begin{document}
 \begin{titlepage}
@@ -77,6 +75,7 @@ in the \thesisprogram\ programme
 \noindent
 \begin{tabular}{@{}p{3.2cm}l@{}}
 Submitted by & \thesisauthor \\[0.5em]
+Matriculation No. & \thesismatric \\[0.5em]
 Supervisor   & \thesissupervisor \\[0.5em]
 Institute    & \thesisinstitute \\
 \end{tabular}
@@ -92,39 +91,48 @@ Synthesising functional positron emission tomography (PET) from anatomical compu
 tomography (CT) is an ill-posed image-translation
 problem: a given CT is compatible with many plausible PET images, so no single
 estimator can be simultaneously optimal in pixel fidelity (distortion) and in
-realism (perception). The CT-to-PET diffusion model (CPDM)~\parencite{nguyen2025cpdm}, a Brownian-Bridge latent diffusion model
-guided by attention and attenuation maps, is taken as the starting point for a controlled
-comparison of generative architectures situated on the perception--distortion
-plane~\parencite{blau2018perception}. A $2\times2\times2$ design is studied. Two diffusion and
-two rectified-flow models, where each family contains a ``vanilla''
-concatenation-conditioned member and one with a paradigm-native conditioning mechanism (the Brownian-bridge endpoints for diffusion, CPDM~\parencite{nguyen2025cpdm}, and
-posterior-mean initialisation for flow, PMRF~\parencite{ohayon2025pmrf}), span a family$\times$conditioning plane; every architecture is then run in both the VQGAN latent space and pixel space, adding the representation as a third controlled axis, for eight model instances in total. A
-deterministic posterior-mean U-Net is reported as a non-generative distortion anchor. All
-models are trained on a single shared $64\times64$ head--torso autoPET set with a
-per-volume background-removal crop, and evaluated with one shared ruler
-that reports both global and high-uptake-masked metrics, because PET is
-$\sim$\num{89}\,\% near-zero and global metrics otherwise hide a model's true
-performance on the diagnostically relevant uptake regions. Across the eight model instances,
-PMRF, the posterior-mean-initialised rectified flow, in pixel space attains the best
-perceptual realism (Fr\'echet inception distance, FID, \num{41.8}; kernel inception distance,
-KID, \num{0.008}; a $\sim$4.9$\times$ KID reduction over the distortion anchor) while keeping
-competitive pixel fidelity, placing it at the most favourable point of the perception--distortion
-trade-off; the opposite extreme is CPDM in pixel space, best structural similarity on every tier
-but the worst perceptual realism of any model. The representation behaves as a family-dependent
-lever: moving to pixel space improves high-uptake fidelity for every architecture, but on realism
-it helps the flows, is neutral for the concatenation-conditioned diffusion, and hurts CPDM's
-Brownian bridge. CPDM's hand-designed domain prior, its attention and attenuation maps, improved
-high-uptake fidelity over plain concatenation conditioning but not realism, so a domain prior is
-not, on this evidence, the deciding factor. What carries PMRF to the favourable knee is where the
-flow starts, its posterior-mean initialisation, so the finding is specific to hand-designed
-priors, not to paradigm-native conditioning in general.
+realism (perception). The CT-to-PET diffusion model (CPDM)~\parencite{nguyen2025cpdm}, a Brownian-bridge latent diffusion
+model guided by attention and attenuation maps, is the starting point for a controlled comparison of
+generative architectures on the perception--distortion plane~\parencite{blau2018perception}. A
+$2\times2\times2$ design is studied: two diffusion and two rectified-flow models, each family holding
+one concatenation-conditioned member and one with a paradigm-native mechanism (Brownian-bridge
+endpoints for diffusion in CPDM, posterior-mean initialisation for flow in
+PMRF~\parencite{ohayon2025pmrf}), with every architecture run in both the VQGAN latent and pixel
+space, for eight model instances plus a deterministic posterior-mean U-Net as a non-generative
+distortion anchor in each space. All models are trained on one shared $64\times64$ head--torso
+autoPET set with a background-removal crop, and evaluated with a single ruler reporting both global
+and high-uptake-masked metrics, because PET is $\sim$\num{89}\,\% near-zero and global metrics
+otherwise hide performance on the diagnostically relevant regions.
+
+Across the eight instances, PMRF (the posterior-mean-initialised flow) in pixel space attained the
+best perceptual realism (Fr\'echet inception distance, FID, \num{41.8}; kernel inception distance,
+KID, \num{0.008}; a $\sim$4.9$\times$ KID reduction over the anchor) while keeping competitive
+fidelity, the most favourable point of the trade-off. The opposite extreme was CPDM in pixel space:
+the best structural similarity on every tier among the generators, but the worst perceptual realism
+of any model. The representation acted as a family-dependent lever, improving high-uptake fidelity
+for every architecture, but on realism helping the flows, staying neutral for concat-diffusion, and
+hurting CPDM's Brownian bridge.
+
+Two conclusions about conditioning follow. CPDM's hand-designed domain prior improved high-uptake
+fidelity over plain concatenation but not realism, so the domain prior was not the deciding factor
+for perceptual quality. And PMRF's advantage came specifically from its posterior-mean
+initialisation, a hand-designed starting point, not from paradigm-native conditioning being
+generally superior to concatenation. These results characterise relative architecture behaviour under
+a deliberately compute-limited regime (CPU-only, a patient-narrow training subsample, $64\times64$),
+not absolute clinical quality; the representation (latent versus pixel) finding in particular is
+reported as provisional.
 \end{abstract}
 \clearpage
 
 \section*{Acknowledgements}
 Sincere thanks go to the supervisor of this thesis, Ass.-Prof.\ Erich Kobler, whose guidance,
 feedback, and patience shaped the work throughout, and to Johannes Kepler University Linz for
-supporting it.
+supporting it. Thanks are also owed to the many mentors and fellow students met along the way, several
+of whom can now be counted as friends.
+
+Deep gratitude goes to my parents and siblings, for the freedom and support they have given me so
+generously throughout these last years. Finally, heartfelt thanks go to my girlfriend, the
+biggest supporter and fan of this work, and at the same time its most honest reviewer.
 \clearpage
 
 \tableofcontents
@@ -148,10 +156,12 @@ CPDM   & CT-to-PET diffusion model \\
 CT     & computed tomography \\
 DDIM   & denoising diffusion implicit model \\
 DDPM   & denoising diffusion probabilistic model \\
+EMA    & exponential moving average \\
 FDG    & fluorodeoxyglucose \\
 FID    & Fr\'echet inception distance \\
 GAN    & generative adversarial network \\
 HU     & Hounsfield units \\
+IoU    & intersection over union \\
 KID    & kernel inception distance \\
 LPIPS  & learned perceptual image patch similarity \\
 MAE    & mean absolute error \\
@@ -200,7 +210,7 @@ extra PET burden is clinically worthwhile.
   flow, PMRF~\parencite{ohayon2025pmrf}). Each architecture is additionally run in both the
   vector-quantised generative adversarial network (VQGAN) latent
   space and pixel space, adding the representation as a third controlled axis, so the full design is a
-  $2\times2\times2$ grid of eight model instances. A posterior-mean U-Net is added as a reference point for
+  $2\times2\times2$ grid of eight model instances. A posterior-mean U-Net, run in each representation, is added as a reference point for
   pure accuracy. Together they map out the perception--distortion plane (Sec.~\ref{sec:methods}).
   \item The first use of PMRF for CT$\to$PET. As far as
   is known, PMRF has not been applied to this task before. It is built to land at a good point on
@@ -231,13 +241,13 @@ three research questions. Each one names a specific metric and statistical test,
 revisited in the discussion (Sec.~\ref{sec:discussion}, Table~\ref{tab:hypotheses}).
 
 \begin{description}
-  \item[RQ1] Where on the perception--distortion plane does each of the eight models, plus the posterior-mean reference, land for CT$\to$PET?
+  \item[RQ1] Where on the perception--distortion plane does each of the eight models, plus the posterior-mean anchor in each space, land for CT$\to$PET?
   \item[RQ2] Does the conditioning mechanism, or the representation, change the result?
   Conditioning is asked both within a family (the method's native conditioning vs.\ simply
   concatenating the CT) and across families (diffusion vs.\ flow); representation is asked by running
-  every architecture in both the VQGAN latent and pixel space, a third controlled axis, so the
-  across-family comparison can be read within a fixed representation and the latent-vs-pixel effect
-  within a fixed architecture (Sec.~\ref{sec:methods}).
+  every architecture in both the VQGAN latent and pixel space, so the across-family comparison can be
+  read within a fixed representation and the latent-vs-pixel effect within a fixed architecture
+  (Sec.~\ref{sec:methods}).
   \item[RQ3] Does scoring quality inside the high-uptake regions that matter change the
   ranking, compared with scoring the whole image?
 \end{description}
@@ -251,7 +261,8 @@ and the statistical test used to judge it (Sec.~\ref{sec:stats}).
   \item[H1 (spread, descriptive).] The models spread out along the perception--distortion plane.
   The posterior-mean anchor sits near the accuracy extreme, and the generators give up some
   accuracy for better realism. The anchor stays MSE-optimal by construction (and so best on PSNR),
-  although at this $64\times64$ scale CPDM in pixel space empirically edges it on SSIM and MAE.
+  although at this $64\times64$ scale CPDM in pixel space empirically edges it on the global and
+  active tiers (SSIM and MAE), while the anchor keeps the lesion tier.
   This is an expectation, not a tested claim: it is simply read off the point estimates in
   Table~\ref{tab:results}.
   \item[H2 (within-family conditioning).] Inside each family, the method's native
@@ -271,19 +282,17 @@ and the statistical test used to judge it (Sec.~\ref{sec:stats}).
   patient-clustered lesion intervals overlap across the generators even in cases where the paired
   test still separates the models, which is why the paired contrasts, not the marginal intervals,
   carry the tier-wise claims.
+  \item[H5 (representation as a lever).] The representation itself is a perception--distortion lever.
+  The pixel variants are expected to gain distortion and high-uptake accuracy (lower lesion MAE,
+  higher lesion SSIM), because they escape the frozen autoencoder's reconstruction ceiling, while the
+  latent variants are expected to hold or improve perceptual realism (KID, FID), because the
+  perceptually-trained decoder supplies plausible texture. Test: for each architecture, a paired
+  patient-clustered comparison of its pixel against its latent variant, on lesion MAE and lesion
+  SSIM, and on KID and FID.
 \end{description}
-\noindent Because every architecture is run in both the VQGAN
-latent space and pixel space, the representation is a controlled third axis (H5) rather than a
-confound, so the within-family conditioning tests and the across-family diffusion-versus-flow
-comparison are each read within a fixed representation.
-
-\noindent A further hypothesis, H5, treats that representation axis as itself a
-perception--distortion lever. The pixel variants are expected to gain distortion and high-uptake
-accuracy (lower lesion MAE, higher lesion SSIM), because they escape the frozen autoencoder's
-reconstruction ceiling, while the latent variants are expected to hold or improve perceptual
-realism (KID, FID), because the perceptually-trained decoder supplies plausible texture. Test: for
-each architecture, a paired patient-clustered comparison of its pixel against its latent variant,
-on lesion MAE and lesion SSIM, and on KID and FID.
+\noindent Because the representation is a controlled axis rather than a confound, the within-family
+conditioning tests (H2) and the across-family diffusion-versus-flow comparison (H3) are each read
+within a fixed representation.
 
 \paragraph{Thesis outline.} The remainder of this thesis is organised as follows.
 Section~\ref{sec:background} reviews the generative paradigms and the perception--distortion
@@ -344,8 +353,9 @@ $x_0$,
 x_t = (1-m_t)\,x_0 + m_t\,y + \sigma_t\,\varepsilon_t,
 \label{eq:bbdm}
 \end{equation}
-with $m_t$ monotone from $0$ to $1$; at $t{=}0$ the latent is the target, at $t{=}T$
-the source. This is more principled for image-to-image tasks than the older recipe
+with $m_t$ monotone from $0$ to $1$ and $\sigma_t$ the bridge's noise-schedule standard deviation
+(zero at both endpoints, $\sigma_0=\sigma_T=0$, and largest near the midpoint); at $t{=}0$ the
+latent is the target, at $t{=}T$ the source. This is more principled for image-to-image tasks than the older recipe
 of concatenating the source as a context channel to a standard noise-to-image
 diffusion, the concatenation-conditioned diffusion evaluated as one of the eight models
 (Sec.~\ref{sec:methods}).
@@ -374,7 +384,10 @@ z_t = (1-t)\,z_0 + t\,x_0, \qquad \frac{\mathrm{d}z_t}{\mathrm{d}t} = x_0 - z_0,
 and the training loss is $\mathbb{E}\,\lVert v_\phi(z_t,t) - (x_0-z_0)\rVert^2$, no
 ODE integration during training. Inference integrates Eq.~\ref{eq:rf}'s field with
 $K$ explicit Euler steps from $z_0$. The straight paths make few-step sampling
-accurate, which matters under a CPU budget.
+accurate, which matters under a CPU budget. Notation: here $z_t$ is the flow variable and $z_0$ its
+source (pure noise, or the posterior-mean estimate in PMRF), while $x_0$ is the clean target image,
+consistent with Sec.~\ref{sec:bbdm}; when a flow is run in latent space (Sec.~\ref{sec:methods}) this
+variable is itself the VQGAN latent, so the same symbol $z$ then also denotes that latent.
 
 \subsection{Posterior-Mean Rectified Flow (PMRF)}
 \label{sec:pmrf-theory}
@@ -382,9 +395,9 @@ The minimum mean squared error (MSE) estimator is the posterior mean $\mathbb{E}
 minimises distortion but is typically blurry (it averages over plausible targets) and
 hence perceptually poor: this is the perception--distortion
 trade-off~\parencite{blau2018perception} made concrete. PMRF~\parencite{ohayon2025pmrf}
-is a two-stage scheme that aims for the best trade-off. The formulation followed here is
-that of \textcite{brandstotter2025pmrf}, who apply PMRF to virtual-contrast magnetic resonance imaging (MRI); their equations
-are reproduced and were checked line by line. (1) A network
+is a two-stage scheme that aims for the best trade-off. The formulation is that of
+\textcite{ohayon2025pmrf}, presented here in the notation of \textcite{brandstotter2025pmrf}, who
+apply PMRF to virtual-contrast magnetic resonance imaging (MRI). (1) A network
 $f_\theta$ predicts the posterior mean $\hat x = f_\theta(y)$ by MSE. (2) A rectified
 flow then moves this blurry estimate (plus a little noise) onto the data
 distribution, so the flow starts from $z_0 = \hat x + \sigma_s\varepsilon$ instead of
@@ -430,9 +443,16 @@ General-purpose medical image-translation frameworks such as MedGAN~\parencite{a
 pair an adversarial generator with perceptual and style losses, and CT$\to$PET synthesis
 specifically has been approached with fully-convolutional networks and conditional
 GANs~\parencite{bencohen2019petsynth}. More recently, diffusion models have become the dominant
-generative family in medical imaging~\parencite{kazerouni2023diffusion}; CPDM~\parencite{nguyen2025cpdm}
-is a domain-guided Brownian-bridge instance of that trend. For the concatenation-conditioned member
-of each family, the reference recipes are conditional image-to-image diffusion
+generative family in medical imaging~\parencite{kazerouni2023diffusion}, and several diffusion-based
+cross-modality translators have appeared: SynDiff couples adversarial and diffusion modules for
+unpaired translation~\parencite{ozbey2023syndiff}, score-matching models have been used to convert
+between CT and MRI~\parencite{lyu2022ctmri}, and CPDM~\parencite{nguyen2025cpdm} is a domain-guided
+Brownian-bridge instance specialised to CT$\to$PET. These share the conditional-diffusion backbone
+studied here but differ in conditioning mechanism (cycle-consistency, score matching, or
+Brownian-bridge endpoints) and, unlike this study, are not placed against flow-based alternatives on
+a common perception--distortion footing. CPDM remains the closest directly comparable CT$\to$PET
+prior work and is taken as the starting point. For the concatenation-conditioned member of each
+family, the reference recipes are conditional image-to-image diffusion
 (Palette~\parencite{saharia2022palette}) and adversarial translation
 (pix2pix~\parencite{isola2017pix2pix}). Relative to this body of work, no new synthesiser is
 proposed; instead, several representative paradigms, diffusion, rectified flow, and a deterministic
@@ -453,12 +473,13 @@ and the prostate-specific membrane antigen (PSMA) PET/CT cohort of \textcite{jeb
 distributed for the MICCAI 2022--2024 challenges. The combined set totals \num{1{,}614}
 studies (1{,}014 FDG + 600 PSMA); combining a metabolic (FDG) and a receptor-targeted
 (PSMA) tracer widens the range of uptake patterns the models must represent. The
-official 80/10/10 patient-level split is used:
-1{,}291 train / 161 val / 162 test studies. The split is by patient, so no patient's
+a patient-level 80/10/10 split constructed here is used:
+1{,}291 train / 161 val / 162 test studies (autoPET does not distribute a fixed train/val/test
+split of this form). The split is by patient, so no patient's
 slices appear in more than one split (verified empirically; zero patient overlap across
 splits), ruling out slice-level leakage.
 
-\subsection{A shared comparison set: head--torso at $64\times64$}
+\subsection{A shared comparison set: head--torso at \texorpdfstring{$64\times64$}{64x64}}
 A single head--torso set (vertex$\to$pelvis; legs dropped) at $64\times64$ is used,
 shared by all models, so every comparison is apples-to-apples. Head--torso retains the
 clinically rich uptake variety (brain, heart, liver, kidneys, bladder, lesions) that
@@ -471,6 +492,15 @@ $\sim$4$\times$ costlier and memory-tight, and the background-removal crop
 the frame with anatomy. Counts (slices; the 80/10/10 split is by patient, so the slice totals
 are not exactly equal, slices-per-study varies with each scan's extent): train
 \num{252{,}812} / val \num{30{,}852} / test \num{32{,}918}.
+
+These are the full preprocessed pools, not the number of slices each model sees. Under the
+single-CPU budget every model is trained on a fixed capped subsample: the first \num{5{,}000}
+training and \num{800} validation slices in sorted filename order, the identical subset for
+every model. In this cohort those slices come from only \num{25} training and \num{4} validation
+patients (roughly \num{200} slices per patient), so the training base is patient-narrow. This is a
+deliberate compute trade-off shared identically across models rather than a property of any one of
+them; its cost to generalisation is discussed in Sec.~\ref{sec:limitations}. Test-time evaluation
+uses the separate \num{12}-patient / \num{300}-slice manifest of Sec.~\ref{sec:stats}.
 
 \subsection{Background removal: per-volume body bounding-box crop}
 \label{sec:bgremoval}
@@ -496,7 +526,19 @@ aspect ratio, avoiding geometric distortion of organs. The crop is geometric
 only (it never alters intensities), so it does not change the CT/PET relationship
 the model must learn and is fully comparable across architectures. Measured effect: the
 in-frame tissue fraction rises from $\sim$\num{8}\,\% (uncropped) to $\sim$\num{25}\,\%
-(cropped), $\approx$2--3$\times$ more anatomy per image at fixed resolution.
+(cropped) as a dataset mean, $\approx$3$\times$ more anatomy per image at fixed resolution;
+Figure~\ref{fig:crop} shows the transformation on one representative slice.
+
+\begin{figure}[!ht]\centering
+\includegraphics[width=0.82\linewidth]{figures/crop_before_after.png}
+\caption[Background-removal crop, before and after]{The per-volume background-removal crop on one
+representative CT slice. Left: the full autoPET field of view, mostly air, with the shared
+per-volume body bounding box (red). Right: the cropped, square-padded slice resized to $64\times64$,
+the input the models actually receive. The annotated body-tissue fractions (HU$>-500$) for this
+slice, $\sim$10\,\% before and $\sim$33\,\% after, illustrate the dataset-mean rise from
+$\sim$8\,\% to $\sim$25\,\% quoted in the text.}
+\label{fig:crop}
+\end{figure}
 
 \subsection{Preprocessing and normalisation}
 Per volume, the NIfTI images are loaded; head--torso slices are selected; the body-bbox crop
@@ -522,8 +564,8 @@ both the VQGAN latent space and pixel space, so the full design is a $2\times2\t
 (family $\times$ conditioning $\times$ space) grid of eight model instances. All map
 a single-channel CT slice to a single-channel PET slice at $64^2$ in $[-1,1]$, train on
 the same set, and are scored by the same ruler (Sec.~\ref{sec:eval}). A posterior-mean
-MSE U-Net is additionally reported as a non-generative distortion anchor, not as
-one of the generators.
+MSE U-Net, trained in each representation, is additionally reported as a non-generative distortion
+anchor in each space, not as one of the generators.
 
 \subsection{Diffusion 1, CPDM (Brownian-bridge, domain-guided)}
 \label{sec:cpdm-method}
@@ -542,8 +584,10 @@ only, not resolution), and the denoiser takes $9=1+2\cdot4$ input channels.
 
 \paragraph{Attention-map correction.} The attention prior is meant to tell the
 denoiser where uptake is. Its target is an absolute uptake threshold (SUV$>$\num{2.0}),
-which yields a genuinely focal map ($\sim$\num{3.7}\,\% of the frame) that localises the
-high-uptake organs. A percentile threshold computed over the whole frame was avoided,
+which yields a genuinely focal map ($\sim$\num{3.7}\,\% of the frame on average across the test
+set, after thresholding the sigmoid at \num{0.5}) that localises the high-uptake organs; the
+appendix panels show the soft (unthresholded) map on high-uptake example slices, where the covered
+area is naturally larger than this dataset mean. A percentile threshold computed over the whole frame was avoided,
 because the background-cropped frame is only $\sim$\num{25}\,\% body, so a per-frame
 percentile falls at the body/air boundary and marks the entire body rather than the
 uptake regions. Even with the focal prior, a CT-derived map cannot predict focal
@@ -619,7 +663,7 @@ stage are collected in App.~\ref{app:hyperparams}.
 \caption[Design matrix]{The family$\times$conditioning design of the four base architectures (native
 space shown); each is additionally run in the opposite representation, giving a
 $2\times2\times2$ (family $\times$ conditioning $\times$ space) grid of eight model instances plus the
-posterior-mean anchor.}
+posterior-mean anchor, itself run in each representation.}
 \label{tab:design}
 \begin{tabular}{l c >{\raggedright\arraybackslash}p{0.26\linewidth} c c >{\raggedright\arraybackslash}p{0.12\linewidth}}
 \toprule
@@ -631,7 +675,7 @@ Concat flow      & flow & CT as input channel $v(z_t,\text{CT},t)$ & pixel & no 
 PMRF             & flow & posterior-mean init $z_0=\hat x+\sigma_s\varepsilon$ & pixel & no & near-optimal knee \\
 \midrule
 \multicolumn{6}{l}{Reference (not one of the generators):}\\
-Posterior-mean U-Net & n/a & deterministic MSE regression & pixel & no & distortion anchor \\
+Posterior-mean U-Net & n/a & deterministic MSE regression & both & no & distortion anchor \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -668,7 +712,10 @@ predict CT directly             & \num{0.116} & \num{0.319} \\
 \subsection{One shared ruler: global vs.\ high-uptake-masked metrics}
 To measure what matters, MAE/PSNR/SSIM are computed globally and inside
 ground-truth-derived region-of-interest (ROI) masks: active (SUV$>0.5$) and
-lesion / high-uptake (SUV$>2.5$). Masks come from the ground truth, never a
+lesion / high-uptake (SUV$>2.5$). The lesion threshold follows the long-standing clinical
+convention that an FDG SUV above \num{2.5} is treated as suspicious for
+malignancy~\parencite{lowe1998suv}; the active threshold at SUV$>0.5$ is a looser cut that
+captures physiological and low-grade uptake above the background floor. Masks come from the ground truth, never a
 model's own output, so no model can game them; SSIM-in-ROI is the full SSIM map averaged
 within the mask. A single shared evaluator reads each model's saved predictions and applies
 this identical code path to all of them. Applying the same ruler to every model is what
@@ -736,13 +783,19 @@ signed-rank test is also run, a paired test that, unlike the $t$-test, does not 
 differences are bell-shaped (the metric differences are skewed and bounded); it agrees with the
 bootstrap throughout.
 
-\paragraph{Guarding against lucky hits (multiple comparisons).} About a dozen pre-specified
-contrasts are tested. Each single test carries a 5\,\% chance of a false positive, so across
-a dozen tests the chance that at least one looks significant purely by luck is much larger
-than 5\,\%. To keep the error rate of the whole family at 5\,\%, the standard
-Holm--Bonferroni correction is applied, which simply raises the significance bar for the most extreme
-$p$-values; only contrasts that clear the raised bar are marked significant ($^*$) in
-Table~\ref{tab:hyptests}.
+\paragraph{Guarding against lucky hits (multiple comparisons).} Twenty-four contrasts are tested,
+grouped into three hypothesis families (H2, H3, H5; eight contrasts each). These contrasts were
+fixed before the statistical analysis was run, though not all before any data was seen: the
+representation axis and its H5 contrasts were added when the design was extended from the initial
+$2\times2$ to the $2\times2\times2$ grid, and likewise fixed before any test was computed. Each
+single test carries a 5\,\% chance of a false positive, so across many tests the chance that at
+least one looks significant purely by luck is much larger than 5\,\%. To control this, the standard
+Holm--Bonferroni correction is applied \emph{within each hypothesis family} (eight contrasts at a
+time), which raises the significance bar for the most extreme $p$-values; only contrasts that clear
+the raised bar are marked significant ($^*$) in Table~\ref{tab:hyptests}. The per-contrast
+confidence intervals in that table are not themselves multiplicity-adjusted, so a few intervals
+exclude zero while their Holm-corrected $p$-value stays above 5\,\%; only the $p_{\text{Holm}}$
+column, not the raw intervals, decides significance.
 
 \paragraph{Perceptual realism (FID/KID).} Perception cannot be scored slice-by-slice; it is a
 distance between the distributions of real and generated images in a pretrained network's
@@ -753,19 +806,23 @@ biased upward, and unstable, at the present sample size ($n\!\approx\!\num{300}$
 or test is attached to it. KID measures the same distributional gap with an unbiased estimator
 that behaves at small $n$, so every confidence interval and hypothesis test on the
 perceptual axis uses KID, with the patient kept as the unit via a leave-one-patient-out
-recomputation (KID is computed \num{12} times, each dropping one patient, and the spread is read
-off). Crucially, FID and KID rank the models identically in the results
+recomputation: KID is computed \num{12} times, each time dropping one patient, and these values give
+a delete-one-patient jackknife standard error (variance $\frac{n-1}{n}\sum_j(\text{KID}_j-\overline{\text{KID}})^2$),
+from which the interval is formed as the point estimate $\pm\,1.96\times\text{SE}$ (normal
+approximation). Crucially, FID and KID rank the models identically in the results
 (Table~\ref{tab:results}), so leading with KID for inference changes none of the conclusions; it
 only allows them to be stated with honest uncertainty.
 
 % ======================================================================
 \section{Experiments and Results}
 \label{sec:results}
+\subsection{Headline results}
 All eight generators and the posterior-mean anchor are evaluated through the single shared
 evaluator on the same \num{300}-slice, \num{12}-patient manifest (Sec.~\ref{sec:stats}), with
 $K{=}200$ flow / DDIM / Brownian-bridge sampling steps. CPDM uses the focal-attention
-conditioning (Sec.~\ref{sec:cpdm-method}). Supporting stages: attention UNet; VQGAN-64
-with perceptual term (best val loss \num{0.0333}).
+conditioning (Sec.~\ref{sec:cpdm-method}). Supporting stages: the attention U-Net (best val IoU
+\num{0.62} on the focal target) and the adversarially trained VQGAN-64 (perceptual $+$ PatchGAN
+terms; best val loss \num{0.0333}).
 
 Table~\ref{tab:results} gives the point estimates for every model and Table~\ref{tab:hyptests}
 the pre-specified statistical contrasts; both are interpreted in detail in
@@ -778,16 +835,20 @@ generators is CPDM in pixel space, which holds the best structural similarity on
 (FID \num{91.5}). PSNR is left out of the table because it is a monotone function of MSE and
 duplicates the MAE ranking: it places the MSE-optimal posterior mean first and separates little
 else.
-Figure~\ref{fig:qualitative} shows the same story visually: the posterior mean is accurate but
-blurry, concat-flow re-injects texture with visible ring artefacts, and PMRF produces the
-sharpest output, the closest to the ground truth.
+Figure~\ref{fig:qualitative} shows the same story visually (pixel-space variants): the posterior
+mean and CPDM are smooth but blurry, the two concatenation-conditioned models re-inject texture but
+leave a grainy background noise floor, and PMRF is the sharpest and structurally closest to the
+ground truth. In every column the prediction is dimmer than the bright ground truth, the visual form
+of the uptake-magnitude under-prediction quantified below.
 
 \begin{table}[h]\centering\small\setlength{\tabcolsep}{4pt}
 \caption[Results on the shared 12-patient / 300-slice manifest]{Results on the shared
 \num{12}-patient / \num{300}-slice manifest (glob/act/les $=$ global / active SUV$>$0.5 /
 lesion SUV$>$2.5; $K{=}200$ steps). Each architecture appears in both its pixel (pix) and latent
 (lat) variant. Bold marks the best of the eight generators in each column; the posterior-mean
-anchor is a distortion reference in each space, excluded from the marking.}
+anchor is a distortion reference in each space, excluded from the marking. The final
+``predict nothing'' row reports the normalised-space data-floor values of Table~\ref{tab:trivial}
+(a different ruler from the $[0,1]$-scored model rows), included only as a reference floor.}
 \label{tab:results}
 \begin{tabular}{l l ccc ccc cc}
 \toprule
@@ -809,7 +870,7 @@ PMRF             & pix & \num{0.0065} & \num{0.031} & \num{0.095} & \num{0.890} 
 PMRF             & lat & \num{0.0082} & \num{0.039} & \textbf{\num{0.091}} & \num{0.859} & \num{0.572} & \num{0.427} & \num{56.0} & \num{0.018} \\
 \midrule
 \multicolumn{10}{l}{Data-floor reference (no model): predict $-1$ everywhere}\\
-predict nothing & & \num{0.020} & n/a & n/a & \num{0.630} & n/a & \num{0.019} & n/a & n/a \\
+predict nothing & & \num{0.020} & n/a & n/a & \num{0.630} & n/a & n/a & n/a & n/a \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -861,16 +922,17 @@ H5 & Concat-flow: pix $-$ lat (KID)           & $-8.04$  & [$-11.75$, $-4.34$]  
 
 \begin{figure}[H]\centering
 \includegraphics[width=\linewidth]{figures/qualitative_short.png}
-\caption[Qualitative CT $\to$ PET, one high- and one medium-uptake slice]{Qualitative CT $\to$ PET
-on matched test slices, one high-uptake (top) and one medium-uptake (bottom). Columns left to
-right: CT input, posterior-mean anchor, CPDM (focal attention), concat-diffusion,
-concat-flow, PMRF, ground truth. CT in grayscale, PET in a hot colormap (per-row shared $[0,1]$
-stretch to the GT 99.5th percentile). The family-grouped extended versions are
+\caption[Qualitative CT \texorpdfstring{$\to$}{->} PET, one high- and one medium-uptake slice]{Qualitative CT $\to$ PET
+on matched test slices, one high-uptake (top) and one medium-uptake (bottom). All models are shown
+in their pixel-space variant. Columns left to right: CT input, posterior-mean anchor, CPDM (focal
+attention), concat-diffusion, concat-flow, PMRF, ground truth. CT in grayscale, PET in a hot
+colormap (per-row shared $[0,1]$ stretch to the GT 99.5th percentile). Both latent and pixel
+variants of all eight models, grouped by family, are in
 Figures~\ref{fig:app-qual-diff} and~\ref{fig:app-qual-flow} in App.~\ref{app:qual}.}
 \label{fig:qualitative}
 \end{figure}
 
-\begin{figure}[h]\centering
+\begin{figure}[!ht]\centering
 \includegraphics[width=\linewidth]{figures/pd_plane.png}
 \caption[The perception--distortion plane, every model as a point]{The perception--distortion
 plane: the eight models plus the posterior-mean anchor, lower-left best in all four panels.
@@ -882,21 +944,28 @@ effect. Error bars are patient-clustered 95\% CIs; FID is a point estimate only
 \label{fig:pd-plane}
 \end{figure}
 
+\subsection{Qualitative comparison}
 \paragraph{The design axes at a glance.} Figure~\ref{fig:cube} places the eight models at the
 vertices of the $2\times2\times2$ (family $\times$ conditioning $\times$ space) cube, coloured by
-perception (KID) and by lesion distortion (SSIM); a colour gradient aligned with one face marks the
-axis that dominates that metric. Figure~\ref{fig:space-slopes} isolates the representation axis,
-tracing each architecture from its latent to its pixel value on each metric tier.
+perception (KID) and by lesion distortion (SSIM); the axis along which the vertex colour changes
+most is the one that dominates that metric. Figure~\ref{fig:space-slopes} isolates the representation
+axis, tracing each architecture from its latent to its pixel value on each metric tier. It also makes
+plain that the pixel gain is tier-dependent: the lesion tier improves for every architecture, but on
+the global tier the two flows move the other way (for example concat-flow's global SSIM falls from
+\num{0.852} in latent to \num{0.817} in pixel), because the pixel models put less of their effort
+into the near-zero background that the global metric is dominated by. The pixel advantage claimed
+here is therefore specifically a lesion-tier and perception claim, not a global-SSIM one.
 
-\begin{figure}[h]\centering
+\begin{figure}[!ht]\centering
 \includegraphics[width=\linewidth]{figures/design_cube.png}
-\caption[The 2$\times$2$\times$2 design cube]{The $2\times2\times2$ design cube: the eight models at
+\caption[The \texorpdfstring{$2\times2\times2$}{2x2x2} design cube]{The $2\times2\times2$ design cube: the eight models at
 the vertices of family $\times$ conditioning $\times$ space, coloured by KID (perception, left) and
-lesion SSIM (distortion, right). A colour gradient across one face is that axis's dominant effect.}
+lesion SSIM (distortion, right). Each vertex is one model; the axis along which the vertex colour
+varies most is that metric's dominant design factor.}
 \label{fig:cube}
 \end{figure}
 
-\begin{figure}[h]\centering
+\begin{figure}[!ht]\centering
 \includegraphics[width=\linewidth]{figures/space_slopes.png}
 \caption[Latent-to-pixel representation effect]{The representation effect: each architecture traced
 from its latent to its pixel value, one panel per metric (global/active/lesion SSIM, higher better;
@@ -937,20 +1006,23 @@ CT, attenuation map, focal attention map, CPDM output, ground truth.}
 Figure~\ref{fig:training-losses} shows the training and validation loss of the four base
 architectures (native-space training runs) on a common layout. Read the shapes, not the absolute
 levels: the four objectives differ (Brownian-bridge $L_1$, $\varepsilon$-MSE, and two flow-matching losses),
-so the vertical scales are not comparable across panels. Every model's training loss
-descends smoothly and its validation loss flattens, indicating convergence in each case. Two
-patterns are worth noting. The two concatenation-conditioned models show a widening
-train--validation gap late in training (validation loss drifting up while training loss keeps
-falling), the mild over-fitting expected of a network with no strong inductive prior on this
-modest dataset. PMRF, by contrast, keeps train and validation tightly coupled and at the
-smallest absolute values, because its Stage-2 target $x_0-z_0$ is small by construction, the
-flow only has to transport the posterior-mean estimate a short way onto the data manifold, not
-because it is ``better trained'' than the others. The supporting stages shared across models (the
+so the vertical scales are not comparable across panels. Every model's validation loss flattens into a
+plateau, indicating convergence in each case; for CPDM this happens early (by about epoch~15 of~37)
+while its training loss keeps descending, so the two curves separate without the validation loss
+worsening. Two further patterns are worth noting. The two concatenation-conditioned models instead
+show their validation loss reach a minimum and then drift upward (around epoch~25 for
+concat-diffusion, epoch~22 for concat-flow) while training loss keeps falling, the mild over-fitting
+expected of a network with no strong inductive prior on this modest, patient-narrow dataset. PMRF
+sits at the smallest absolute loss values, because its Stage-2 target $x_0-z_0$ is small by
+construction: the flow only has to transport the posterior-mean estimate a short way onto the data
+manifold. Its relative train--validation gap is comparable to the concatenation-conditioned flow's,
+so the small absolute scale, not tighter coupling, is what sets it apart, and it is not evidence of
+being ``better trained'' than the others. The supporting stages shared across models (the
 VQGAN autoencoder, the attention-UNet at best validation IoU \num{0.62} on the focal target, and
 the posterior-mean U-Net that also serves as PMRF's Stage~1) all converge well before the
 generators that consume them.
 
-\begin{figure}[h]\centering
+\begin{figure}[!ht]\centering
 \includegraphics[width=\linewidth]{figures/training_losses.png}
 \caption[Training and validation loss for the four base architectures]{Training (solid) and
 validation (dashed) loss for each of the four base architectures (native-space training runs), on a
@@ -963,10 +1035,11 @@ absolute level.}
 \section{Discussion}
 \label{sec:discussion}
 
-\paragraph{Where each model lands on the P--D plane.} Figure~\ref{fig:pd-plane} plots every model
+\subsection{Where each model lands on the P--D plane} Figure~\ref{fig:pd-plane} plots every model
 as a point on this plane; the frontier it traces is the expected one.
-The distortion extreme is CPDM in pixel space: it holds the best SSIM on every tier (global
-\num{0.925}, active \num{0.729}, lesion \num{0.535}) but the worst perception of any model (FID
+The distortion extreme is CPDM in pixel space: among the generators it holds the best SSIM on every
+tier (global \num{0.925}, active \num{0.729}, lesion \num{0.535}; the pixel anchor matches it on the
+lesion tier at \num{0.536}) but the worst perception of any model (FID
 \num{91.5}, KID \num{0.055}), with the posterior-mean anchor close behind on distortion (FID
 \num{77.4}). PMRF in pixel space occupies the most favourable knee: the lowest FID (\num{41.8})
 and KID (\num{0.008}) overall, achieved while keeping competitive distortion (global SSIM
@@ -980,28 +1053,45 @@ from \num{47.3} to \num{41.8}, and lifts active SSIM from \num{0.627} to \num{0.
 diffusion family CPDM sharpens high-uptake structure over the concat model but is level or worse
 on perception in both spaces.
 
-\paragraph{The latent--pixel axis, in context (preliminary).} The representation axis (H5) is best
-read against why latent generative modelling exists at all. Latent diffusion was introduced mainly
-for tractability: denoising a high-resolution image for a thousand steps is prohibitively expensive,
-and encoding to a lower-dimensional latent through a frozen autoencoder makes it feasible, at the
-cost of a fixed reconstruction ceiling that the autoencoder never lets the generator
-exceed~\parencite{rombach2022ldm,esser2021vqgan}. That trade only pays off when the resolution is
-high enough for the pixel-space cost to bite. At the $64\times64$ scale used here both
-representations are small (a $1\times64\times64$ image against a $4\times16\times16$ latent) and are
-trained end to end without difficulty, so the compression buys little while its reconstruction
-ceiling still costs detail, and that cost falls hardest on the small, high-frequency lesion
-structures that carry the diagnostic signal. Any advantage of the pixel variants should therefore be
-read as specific to this small-scale regime rather than as a general verdict, and two qualifications
-reinforce this. First, the VQGAN here is trained under the same CPU and data budget as every other
-component, so it is a modest autoencoder and part of the latent penalty reflects its quality rather
-than latent modelling as such; a stronger autoencoder would raise the ceiling. Second, the
-comparison is resolution-bound: at higher resolutions pixel-space training becomes costly (the pixel
-Brownian bridge was already the slowest model trained here), and the latent's efficiency advantage
-would be expected to reassert itself. Should the pixel variants prove the stronger across the board,
-this is the anticipated consequence of a small-scale regime and a modestly-trained autoencoder, not
-evidence that pixel-space modelling is preferable in general.
+\subsection{A shared failure: uptake magnitude is under-predicted} One systematic error is common to
+every model and is not visible in MAE, SSIM, or FID, all of which are dominated by the near-zero
+background or normalise away absolute intensity. Inside the ground-truth lesion mask (SUV$>2.5$) the
+true mean uptake is about \num{4.75}\,SUV, but every model predicts only about \num{2.0} to
+\num{2.7}\,SUV there, recovering roughly \num{40} to \num{55}\,\% of the true peak magnitude. This
+is the dominant visual signature of the qualitative panels (Figs.~\ref{fig:qualitative},
+\ref{fig:app-qual-diff}, \ref{fig:app-qual-flow}): under a shared per-row intensity stretch the
+ground truth is bright while every prediction is dim. The models reproduce \emph{where} uptake is
+better than \emph{how intense} it is, so none is quantitatively calibrated for clinical SUV readout
+at this budget; the comparison here is of relative architecture behaviour, not absolute clinical
+usability.
 
-\paragraph{Does the domain prior (CPDM) buy a better trade-off?} It buys fidelity, not realism.
+\subsection{The latent--pixel axis, in context} The results bear H5 out on distortion: the pixel
+variant won lesion SSIM for all four architectures (Table~\ref{tab:hyptests}), while on perception
+the effect was family-dependent (pixel helped the flows, was neutral for concat-diffusion, and hurt
+CPDM). This edge for pixel space is best read against why latent generative modelling exists at all.
+Latent diffusion was introduced mainly for tractability: denoising a high-resolution image for a
+thousand steps is prohibitively expensive, and encoding to a lower-dimensional latent through a
+frozen autoencoder makes it feasible, at the cost of a fixed reconstruction ceiling that the
+autoencoder never lets the generator exceed~\parencite{rombach2022ldm,esser2021vqgan}. That trade
+only pays off when the resolution is high enough for the pixel-space cost to bite. At the
+$64\times64$ scale used here both representations are small (a $1\times64\times64$ image against a
+$4\times16\times16$ latent) and are trained end to end without difficulty, so the compression bought
+little while its reconstruction ceiling still cost detail, and that cost fell hardest on the small,
+high-frequency lesion structures that carry the diagnostic signal. The observed pixel advantage is
+therefore read as specific to this small-scale regime rather than as a general verdict, and three
+factors bound how far it should be generalised. First, the VQGAN here was trained under the same CPU
+and data budget as every other component, so it is a modest autoencoder and part of the latent
+penalty reflects its quality rather than latent modelling as such; a stronger autoencoder would raise
+the ceiling. Second, the comparison is resolution-bound: at higher resolutions pixel-space training
+becomes costly (the pixel Brownian bridge was already the slowest model trained here), and the
+latent's efficiency advantage would be expected to reassert itself. Third, the training subsample is
+patient-narrow (\num{25} patients; Sec.~\ref{sec:dataset}) and the models sit in a mild over-fitting
+regime (Sec.~\ref{sec:training-dynamics}); latent and pixel representations over-fit differently, so
+the size and even the sign of the representation effect could shift with more training patients. For
+these reasons H5, though confirmed on the present data, is the most provisional of the findings, and
+the pixel advantage is not read as evidence that pixel-space modelling is preferable in general.
+
+\subsection{Does the domain prior (CPDM) buy a better trade-off?} It buys fidelity, not realism.
 CPDM attains significantly better lesion SSIM than the prior-free concat-diffusion in both spaces
 (H2, $p_{\text{Holm}}\!=\!0.004$), so the attention and attenuation maps do sharpen high-uptake
 structure. But they do not improve perception. In pixel space CPDM's KID is far worse than plain
@@ -1014,7 +1104,7 @@ not earn its cost on realism. On the present evidence a CT-derived domain prior 
 deciding factor for a better trade-off; whether the priors would help at GPU-scale resolution and
 capacity remains open.
 
-\paragraph{Does the masked metric change the ranking?} Yes, in the way the methodology
+\subsection{Does the masked metric change the ranking?} Yes, in the way the methodology
 predicted. Global SSIM compresses the generators into a narrow \num{0.81}--\num{0.93} band, but the
 lesion tier, the $\sim$\num{2}\,\% of voxels that carry the diagnostic signal, spreads them
 (\num{0.37}--\num{0.54}) and reorders them by point estimate: the two concat models in pixel space
@@ -1028,7 +1118,7 @@ significantly separate a pair is the paired CPDM$>$concat-diff lesion contrast i
 have hidden the effect; the global-vs-lesion gap is the honest per-model signal argued for in
 Sec.~\ref{sec:eval}.
 
-\paragraph{Hypotheses revisited.} Table~\ref{tab:hypotheses} collects the verdicts, each backed
+\subsection{Hypotheses revisited} Table~\ref{tab:hypotheses} collects the verdicts, each backed
 by a pre-specified contrast in Table~\ref{tab:hyptests}. H2, native conditioning over
 concatenation, is only partly supported. Native conditioning does improve high-uptake fidelity:
 CPDM beats concat-diffusion on lesion SSIM in both spaces, and PMRF beats concat-flow on lesion
@@ -1061,7 +1151,7 @@ H5 & Representation as a P--D lever & pixel improves lesion SSIM for all four$^*
 \end{tabular}
 \end{table}
 
-\paragraph{Limitations.}
+\subsection{Limitations}
 \label{sec:limitations}
 A few caveats bound these conclusions. The models are trained and evaluated on single 2D slices,
 so no through-plane context is used, whereas whole-body PET has 3D structure a slice model cannot
@@ -1080,12 +1170,22 @@ real one, a reconstruction ceiling inherent to latent generative
 models~\parencite{rombach2022ldm,esser2021vqgan} that the pixel-space variants do not face. How much
 of each family's position is due to this representational ceiling rather than the generative paradigm
 is therefore measured directly rather than assumed. Finally, at $64\times64$ the
-synthetic PET is not sharp enough to satisfy a radiologist; this study compares architectures on a
+synthetic PET is not sharp enough to satisfy a radiologist, and, as noted in the results, every
+model systematically under-predicts uptake magnitude (recovering only about half of true peak lesion
+SUV), so none is quantitatively calibrated for clinical readout; this study compares architectures on a
 common controlled footing rather than against paper-state-of-the-art absolute quality.
 
-A further axis left open is per-model tuning. Every model here was trained to a fixed, modest budget
-under a shared configuration, deliberately, so that observed differences reflect the architecture
-rather than uneven tuning effort. Individual models could still be pushed further for absolute
+A further axis left open is per-model tuning. Hyperparameters were not uniformly shared: they were
+inherited from each source architecture and adapted to the single-CPU budget, so batch size varies
+by per-architecture memory and step cost (from \num{8} for the $\sim$100\,M-parameter CPDM latent
+denoiser to \num{128} for the lightweight posterior-mean U-Net) and the epoch count is set by early
+stopping (from \num{26} to \num{56}). What was held fixed is the absence of per-model tuning by
+search: no architecture received a hand-optimised loss weighting, schedule, or capacity that the
+others did not, so the observed differences reflect the architectures rather than uneven tuning
+effort. A separate limit is data scale: every model trains on the same capped, patient-narrow
+subsample (\num{5{,}000} slices from \num{25} patients; Sec.~\ref{sec:dataset}), so absolute quality
+would likely improve with more of the available data, and generalisation across the full patient
+distribution is not established here. Individual models could still be pushed further for absolute
 quality. The two flows, for instance, are trained without the exponential moving average of weights
 that the diffusion models use, and weight averaging is known to improve sample quality for both flow
 and diffusion generators. Such per-model refinements, weight averaging, timestep-dependent loss
@@ -1106,12 +1206,17 @@ predicts. PMRF in pixel space reaches the most favourable knee, the best percept
 model (FID \num{41.8}, KID \num{0.008}) while keeping competitive distortion, confirming that
 initialising a flow from an MSE-optimal estimate beats both the anchor and the prior-free
 generators on the same machinery. At the other end, CPDM in pixel space is the distortion extreme,
-best structural similarity on every tier but the worst perception of any model. The representation
-axis behaves as a family-dependent lever: pixel space significantly improves high-uptake fidelity
+the best structural similarity on every tier among the generators but the worst perception of any
+model. The representation axis behaves as a family-dependent lever: pixel space significantly improves high-uptake fidelity
 for every architecture, but on perception it helps the flows, is neutral for concat-diffusion, and
 hurts CPDM's Brownian bridge. Domain guidance (CPDM) bought better high-uptake fidelity but not
 better realism at the budget tested; whether the priors would help at GPU-scale resolution and
-capacity remains open.
+capacity remains open. All of these are relative rankings from a compute-limited, patient-narrow
+regime (\num{25} training patients, CPU-only, $64\times64$), in which every model under-predicts
+uptake magnitude and sits in mild over-fitting; they describe how the architectures behave on this
+controlled footing, not that any is clinically usable or that the rankings would survive at full
+data and resolution. The representation finding (H5) is the most provisional and is the first
+candidate for the additional training the future-work section outlines.
 Methodologically, the central practical takeaway is that the global-vs-masked gap is
 essential: on a target that is \num{89}\,\% near-zero, global metrics compress and even
 reorder the models relative to the lesion-region metrics that reflect diagnostic value: honest reporting on sparse functional images requires measuring where the signal actually is.
@@ -1122,17 +1227,6 @@ reorder the models relative to the lesion-region metrics that reflect diagnostic
 
 % ======================================================================
 \clearpage
-\section*{Declaration of AI Usage}
-\addcontentsline{toc}{section}{Declaration of AI Usage}
-Artificial-intelligence tools were used in the preparation of this thesis in three ways: to help
-put the author's own ideas and results into written form, to support the author's understanding
-and consolidation of background material, and to assist with formatting and \LaTeX{}. The research
-questions, the experimental design, the implementation, the analysis, and the conclusions are the
-author's own, and all outputs produced with such assistance were reviewed and verified by the
-author.
-
-% ======================================================================
-\clearpage
 \appendix
 \section{Appendix}
 \label{app:appendix}
@@ -1140,9 +1234,13 @@ author.
 \subsection{Extended qualitative comparison (all models)}
 \label{app:qual}
 The eight models are shown grouped by family, so each architecture's pixel and latent variant sit
-side by side and the representation effect is visible along each row. Rows are the highest
-GT-lesion-fraction test slices, spread across patients; PET uses a hot colormap with a per-row
-$[0,1]$ stretch to the GT 99.5th percentile (identical across the columns of a row).
+side by side and the representation effect is visible along each row. Both figures use the same four
+rows, so slices can also be compared across families. Rows are the highest GT-lesion-fraction test
+slices, spread across patients; PET uses a hot colormap with a per-row $[0,1]$ stretch to the GT
+99.5th percentile (identical across the columns of a row). A visible feature of both figures is a
+faint blocky, grid-like texture over the body in the two latent columns of each family that is
+absent from the pixel columns: this is the frozen VQGAN's reconstruction signature, the direct
+visual counterpart of the reconstruction ceiling discussed in Sec.~\ref{sec:discussion}.
 
 \begin{figure}[!ht]\centering
 \includegraphics[width=\linewidth,height=0.44\textheight,keepaspectratio]{figures/qualitative_diffusion.png}
@@ -1190,7 +1288,8 @@ PMRF~\parencite{ohayon2025pmrf}) and adapted for single-CPU training rather than
 which the compute budget did not allow. Batch sizes and epoch caps reflect that budget; gradient
 clipping at \num{1.0} and $64\times64$ inputs in $[-1,1]$ are common to all runs, and every model
 draws from the identical shared head--torso set (Sec.~\ref{sec:dataset}) with the same train/val
-caps, so no model is given a data advantage. Two shared stages (the frozen VQGAN and the CPDM-only
+caps (the first \num{5{,}000} training and \num{800} validation slices in sorted order, \num{25} and
+\num{4} patients respectively), so no model is given a data advantage. Two shared stages (the frozen VQGAN and the CPDM-only
 attention U-Net) are listed separately in Table~\ref{tab:hp-support}; the generators and the
 posterior-mean anchor are in Table~\ref{tab:hp-gen}.
 
@@ -1198,10 +1297,12 @@ posterior-mean anchor are in Table~\ref{tab:hp-gen}.
 \setlength{\tabcolsep}{3.5pt}
 \renewcommand{\arraystretch}{1.25}
 \caption[Generator and anchor hyperparameters]{Training hyperparameters of the four generators and
-the posterior-mean distortion anchor. Parameter counts are trainable denoiser/network parameters
-(the shared VQGAN is frozen in the two latent models). ES = early-stopping patience (epochs).}
+the posterior-mean distortion anchor, showing the native-space run of each; the opposite-representation
+variant of every model differs only as described below the table. Parameter counts are trainable
+denoiser/network parameters (the shared VQGAN is frozen in the two latent models). ES = early-stopping
+patience (epochs).}
 \label{tab:hp-gen}
-\begin{tabular}{p{0.115\linewidth} p{0.05\linewidth} p{0.235\linewidth} p{0.20\linewidth} p{0.10\linewidth} p{0.035\linewidth} p{0.125\linewidth}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.115\linewidth} >{\raggedright\arraybackslash}p{0.05\linewidth} >{\raggedright\arraybackslash}p{0.23\linewidth} >{\raggedright\arraybackslash}p{0.185\linewidth} >{\raggedright\arraybackslash}p{0.10\linewidth} >{\raggedright\arraybackslash}p{0.05\linewidth} >{\raggedright\arraybackslash}p{0.125\linewidth}}
 \toprule
 Model & Space & Backbone (params) & Objective / sampling & Optim., lr & Batch & Schedule, ES \\
 \midrule
@@ -1214,6 +1315,19 @@ PM U-Net (anchor / PMRF Stage 1) & pixel & ResUNet base 32, mult $(1,2,4,8)$ ($\
 \end{tabular}
 \end{table}
 
+\paragraph{The opposite-representation variants.} Table~\ref{tab:hp-gen} lists the native-space run
+of each architecture. The variant in the other representation holds the optimiser, learning rate,
+batch size, schedule, and early-stopping patience identical to its native row; only the wiring the
+representation forces changes. For the two latent-native diffusion models, the pixel variant removes
+the VQGAN (identity encode/decode), sets the U-Net resolution from $16$ to $64$, and reduces the
+input/output channels to single-channel PET (CPDM in $12{\to}9$, concat-diffusion in $8{\to}2$, out
+$4{\to}1$); the pixel DDPM additionally standardises the images explicitly (centre and unit variance)
+in place of the latent scale factor, because the background-dominated PET pixels break a raw
+$\varepsilon$-schedule. For the two pixel-native flows and the posterior-mean anchor, the latent
+variant wraps the same ResUNet in the frozen VQGAN, changes the channel multipliers from $(1,2,4,8)$
+to $(1,2,4)$ for the $16\times16$ latent, and operates on $4$ latent channels instead of one. No
+opposite-space run is separately tuned.
+
 \begin{table}[h]\centering\footnotesize
 \setlength{\tabcolsep}{4pt}
 \renewcommand{\arraystretch}{1.25}
@@ -1221,14 +1335,25 @@ PM U-Net (anchor / PMRF Stage 1) & pixel & ResUNet base 32, mult $(1,2,4,8)$ ($\
 models. The VQGAN is frozen into CPDM and concat-diffusion; the attention U-Net supplies CPDM's
 focal prior only.}
 \label{tab:hp-support}
-\begin{tabular}{p{0.13\linewidth} p{0.25\linewidth} p{0.19\linewidth} p{0.12\linewidth} p{0.045\linewidth} p{0.15\linewidth}}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.13\linewidth} >{\raggedright\arraybackslash}p{0.25\linewidth} >{\raggedright\arraybackslash}p{0.19\linewidth} >{\raggedright\arraybackslash}p{0.12\linewidth} >{\raggedright\arraybackslash}p{0.05\linewidth} >{\raggedright\arraybackslash}p{0.14\linewidth}}
 \toprule
 Stage & Backbone & Loss & Optim., lr & Batch & Notes \\
 \midrule
-VQGAN (frozen) & enc/dec ch 128, mult $(1,2,4)$ $\to$ latent $4{\times}16{\times}16$, 2 res-blocks, codebook $8192{\times}4$ & $L_1$ + codebook ($\beta{=}0.25$) + VGG-LPIPS (0.1) & Adam $10^{-4}$, $\beta(0.5,0.9)$ & 16 & $\le$100 epochs; sharper decode \\
-Attention U-Net (CPDM) & smp U-Net, ResNet34 enc.\ + scSE dec., dropout 0.1 & 0.7 Dice + 0.3 BCE & $10^{-3}$, cosine & 32 & target focal SUV$>$2.0; $\le$50 epochs \\
+VQGAN (frozen) & enc/dec ch 128, mult $(1,2,4)$ $\to$ latent $4{\times}16{\times}16$, 2 res-blocks, codebook $8192{\times}4$; $+$ 3-layer PatchGAN disc. (2.8\,M) & $L_1$ + codebook + VGG-LPIPS (\num{1.0}) + PatchGAN adversarial (disc.\ weight \num{0.75}, from step \num{600}) & Adam $10^{-4}$, $\beta(0.5,0.9)$ & 16 & $\le$100 epochs; adversarial VQGAN \\
+Attention U-Net (CPDM) & U-Net (segmentation-models), ResNet34 enc.\ + spatial/channel squeeze-excite (scSE) dec., dropout 0.1 & 0.7 Dice + 0.3 BCE & $10^{-3}$, cosine & 32 & target focal SUV$>$2.0; $\le$50 epochs \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+% ======================================================================
+\clearpage
+\section*{Declaration of AI Usage}
+\addcontentsline{toc}{section}{Declaration of AI Usage}
+Artificial-intelligence tools were used in the preparation of this thesis in three ways: to help
+put the author's own ideas and results into written form, to support the author's understanding
+and consolidation of background material, and to assist with formatting and \LaTeX{}. The research
+questions, the experimental design, the implementation, the analysis, and the conclusions are the
+author's own, and all outputs produced with such assistance were reviewed and verified by the
+author.
 
 \end{document}
