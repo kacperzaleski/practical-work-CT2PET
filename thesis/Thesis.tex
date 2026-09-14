@@ -471,9 +471,11 @@ tumour-lesion-annotated whole-body PET/CT cohorts acquired with different radiot
 the FDG-PET/CT cohort of \textcite{gatidis2022autopet} (1{,}014 studies, 900 patients)
 and the prostate-specific membrane antigen (PSMA) PET/CT cohort of \textcite{jeblick2024psma} (600 studies, 378 patients),
 distributed for the MICCAI 2022--2024 challenges. The combined set totals \num{1{,}614}
-studies (1{,}014 FDG + 600 PSMA); combining a metabolic (FDG) and a receptor-targeted
-(PSMA) tracer widens the range of uptake patterns the models must represent. The
-a patient-level 80/10/10 split constructed here is used:
+studies (1{,}014 FDG + 600 PSMA); a metabolic (FDG) and a receptor-targeted
+(PSMA) tracer together span a wider range of uptake patterns than either alone. As the capped
+training subsample below turns out to be FDG-only, this tracer diversity is realised at test time
+rather than in training (see the transparency note below).
+A patient-level 80/10/10 split constructed here is used:
 1{,}291 train / 161 val / 162 test studies (autoPET does not distribute a fixed train/val/test
 split of this form). The split is by patient, so no patient's
 slices appear in more than one split (verified empirically; zero patient overlap across
@@ -499,8 +501,15 @@ training and \num{800} validation slices in sorted filename order, the identical
 every model. In this cohort those slices come from only \num{25} training and \num{4} validation
 patients (roughly \num{200} slices per patient), so the training base is patient-narrow. This is a
 deliberate compute trade-off shared identically across models rather than a property of any one of
-them; its cost to generalisation is discussed in Sec.~\ref{sec:limitations}. Test-time evaluation
-uses the separate \num{12}-patient / \num{300}-slice manifest of Sec.~\ref{sec:stats}.
+them; its cost to generalisation is discussed in Sec.~\ref{sec:limitations}.
+
+\paragraph{Tracer composition (transparency).} Because the file ordering places all FDG cases before
+all PSMA cases, the sorted training and validation subsamples are entirely FDG: no PSMA study enters
+training or validation. The test manifest (Sec.~\ref{sec:stats}), by contrast, is deliberately mixed
+(\num{7} FDG and \num{5} PSMA patients). Every model is therefore trained on one tracer and evaluated
+partly on the other, so its PSMA test performance is effectively a zero-shot cross-tracer transfer.
+This is stated for transparency and, together with the patient-narrow subsample, bounds how far the
+results should be generalised; it is revisited in Sec.~\ref{sec:limitations}.
 
 \subsection{Background removal: per-volume body bounding-box crop}
 \label{sec:bgremoval}
@@ -746,10 +755,13 @@ blurred ground truth (oracle)  & \num{0.945} & \num{0.822} & \num{0.666} \\
 
 \subsection{Statistical methodology}
 \label{sec:stats}
-All models are evaluated on one shared test set of \num{300} slices drawn from
+All models are evaluated on one shared test set drawn from
 \num{12} patients (\num{7} FDG, \num{5} PSMA) of the held-out test split
-(Sec.~\ref{sec:dataset}); the identical slices are scored for every model, so all
-comparisons are paired. This manifest is a deliberate compute-bounded subsample of the
+(Sec.~\ref{sec:dataset}). The manifest is defined as \num{300} slices; two models (both CPDM runs)
+produced predictions for \num{296} of them, so the shared evaluator intersects to the \num{296}
+slices present for every model and scores all models on that identical set, keeping the comparison
+paired. All reported numbers are therefore computed on \num{296} slices. This manifest is a
+deliberate compute-bounded subsample of the
 \num{162}-study test split: \num{200}-step generative sampling (flow / DDIM / Brownian
 bridge) over the full split is prohibitive on CPU, so a fixed \num{12}-patient manifest is
 drawn once and reused for every model, trading absolute-estimate precision (Sec.~\ref{sec:limitations})
@@ -758,10 +770,10 @@ for a paired, model-matched comparison.
 \paragraph{Error bars, and why the obvious ones are too small.} Every metric is a mean over
 slices, so the natural error bar is the textbook 95\% confidence interval, mean $\pm$ about two
 standard errors, the same interval that sits behind a $t$-test. That interval assumes the
-measurements are independent. Here they are not: the \num{300} slices come from only \num{12}
+measurements are independent. Here they are not: the \num{296} slices come from only \num{12}
 patients (about \num{25} slices each), and two slices from the same patient share the same
 anatomy, scanner and tracer, so they carry far less new information than two slices from
-different patients. Treating \num{300} correlated slices as \num{300} independent samples makes
+different patients. Treating \num{296} correlated slices as \num{296} independent samples makes
 the interval look much tighter than the evidence warrants, and likewise makes a plain $t$-test
 declare differences significant too easily.
 
@@ -802,7 +814,7 @@ distance between the distributions of real and generated images in a pretrained 
 feature space. Both are reported. FID is the field standard, so it is quoted throughout for
 familiarity and for continuity with prior work, but only as a point estimate: it fits a Gaussian
 to \num{2048}-dimensional features (a \num{2048}$\times$\num{2048} covariance) and is known to be
-biased upward, and unstable, at the present sample size ($n\!\approx\!\num{300}$), so no error bar
+biased upward, and unstable, at the present sample size ($n\!\approx\!\num{296}$), so no error bar
 or test is attached to it. KID measures the same distributional gap with an unbiased estimator
 that behaves at small $n$, so every confidence interval and hypothesis test on the
 perceptual axis uses KID, with the patient kept as the unit via a leave-one-patient-out
@@ -818,7 +830,7 @@ only allows them to be stated with honest uncertainty.
 \label{sec:results}
 \subsection{Headline results}
 All eight generators and the posterior-mean anchor are evaluated through the single shared
-evaluator on the same \num{300}-slice, \num{12}-patient manifest (Sec.~\ref{sec:stats}), with
+evaluator on the same \num{296}-slice, \num{12}-patient manifest (Sec.~\ref{sec:stats}), with
 $K{=}200$ flow / DDIM / Brownian-bridge sampling steps. CPDM uses the focal-attention
 conditioning (Sec.~\ref{sec:cpdm-method}). Supporting stages: the attention U-Net (best val IoU
 \num{0.62} on the focal target) and the adversarially trained VQGAN-64 (perceptual $+$ PatchGAN
@@ -842,8 +854,8 @@ ground truth. In every column the prediction is dimmer than the bright ground tr
 of the uptake-magnitude under-prediction quantified below.
 
 \begin{table}[h]\centering\small\setlength{\tabcolsep}{4pt}
-\caption[Results on the shared 12-patient / 300-slice manifest]{Results on the shared
-\num{12}-patient / \num{300}-slice manifest (glob/act/les $=$ global / active SUV$>$0.5 /
+\caption[Results on the shared 12-patient / 296-slice manifest]{Results on the shared
+\num{12}-patient / \num{296}-slice manifest (glob/act/les $=$ global / active SUV$>$0.5 /
 lesion SUV$>$2.5; $K{=}200$ steps). Each architecture appears in both its pixel (pix) and latent
 (lat) variant. Bold marks the best of the eight generators in each column; the posterior-mean
 anchor is a distortion reference in each space, excluded from the marking. The final
@@ -1157,7 +1169,7 @@ A few caveats bound these conclusions. The models are trained and evaluated on s
 so no through-plane context is used, whereas whole-body PET has 3D structure a slice model cannot
 exploit. The masked metrics rely on fixed SUV thresholds ($>0.5$ for active tissue, $>2.5$ for
 lesion); these are reasonable but not swept, and a sensitivity analysis would strengthen the
-tier-wise claims. The shared evaluation uses \num{300} slices from \num{12} held-out patients
+tier-wise claims. The shared evaluation uses \num{296} slices from \num{12} held-out patients
 (\num{7} FDG, \num{5} PSMA); every model is scored on the identical slices with patient-clustered
 uncertainty (Sec.~\ref{sec:stats}), which is enough to separate the models statistically but
 modest for reading the absolute numbers as whole-population estimates, so a larger
@@ -1183,9 +1195,11 @@ stopping (from \num{26} to \num{56}). What was held fixed is the absence of per-
 search: no architecture received a hand-optimised loss weighting, schedule, or capacity that the
 others did not, so the observed differences reflect the architectures rather than uneven tuning
 effort. A separate limit is data scale: every model trains on the same capped, patient-narrow
-subsample (\num{5{,}000} slices from \num{25} patients; Sec.~\ref{sec:dataset}), so absolute quality
-would likely improve with more of the available data, and generalisation across the full patient
-distribution is not established here. Individual models could still be pushed further for absolute
+subsample (\num{5{,}000} slices from \num{25} patients, all FDG; Sec.~\ref{sec:dataset}), so absolute
+quality would likely improve with more of the available data, and generalisation across the full
+patient distribution is not established here. The FDG-only training also means the PSMA share of the
+test set is scored zero-shot across tracers, so the PSMA and mixed-set numbers should be read as a
+lower bound on what tracer-matched training would give. Individual models could still be pushed further for absolute
 quality. The two flows, for instance, are trained without the exponential moving average of weights
 that the diffusion models use, and weight averaging is known to improve sample quality for both flow
 and diffusion generators. Such per-model refinements, weight averaging, timestep-dependent loss
