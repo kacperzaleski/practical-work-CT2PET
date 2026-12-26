@@ -25,14 +25,23 @@ import pytorch_lightning as pl
 
 from model.PMRF.unet import ResUNet
 import pmrf_common as C
+import latent_common as L
 
 
 class PosteriorMeanModule(pl.LightningModule):
     def __init__(self, base_ch=64, ch_mult=(1, 2, 4), num_res_blocks=2,
-                 lr=5e-4, max_epochs=200, print_every=20):
+                 lr=5e-4, max_epochs=200, print_every=20,
+                 space='pixel', vqgan_params=None):
         super().__init__()
         self.save_hyperparameters()
-        self.net = ResUNet(in_channels=1, out_channels=1, base=base_ch,
+        # space='latent' trains the posterior mean inside the frozen VQGAN latent (4x16x16):
+        # the U-Net predicts the PET latent from the CT latent. space='pixel' (default) is the
+        # original 1x64x64 predictor. Working-channel count follows the space.
+        assert space in ('pixel', 'latent')
+        self.space = space
+        zc = 4 if space == 'latent' else 1
+        self.vqgan = L.load_frozen_vqgan(vqgan_params) if space == 'latent' else None
+        self.net = ResUNet(in_channels=zc, out_channels=zc, base=base_ch,
                            ch_mult=tuple(ch_mult), num_res_blocks=num_res_blocks,
                            use_time=False)
         self.lr = lr
@@ -40,8 +49,13 @@ class PosteriorMeanModule(pl.LightningModule):
         self.print_every = print_every
         self._t = time.time()
 
+    def _enc(self, x):
+        """Pixel image -> working-space tensor (identity for pixel, VQGAN encode for latent)."""
+        return L.vq_encode(self.vqgan, x) if self.space == 'latent' else x
+
     def forward(self, ct):
-        return self.net(ct)
+        """ct is a pixel image; returns the posterior mean in the working space."""
+        return self.net(self._enc(ct))
 
     @staticmethod
     def _unpack(batch):
@@ -51,7 +65,7 @@ class PosteriorMeanModule(pl.LightningModule):
     def training_step(self, batch, batch_idx):
         ct, pet = self._unpack(batch)
         pred = self(ct)
-        loss = F.mse_loss(pred, pet)
+        loss = F.mse_loss(pred, self._enc(pet))
         self.log('train_loss', loss, on_step=True, on_epoch=True, batch_size=ct.size(0))
         if batch_idx % self.print_every == 0:
             print(f'[s1 train] e{self.current_epoch} step {batch_idx:5d} '
@@ -61,7 +75,7 @@ class PosteriorMeanModule(pl.LightningModule):
 
     def validation_step(self, batch, batch_idx):
         ct, pet = self._unpack(batch)
-        loss = F.mse_loss(self(ct), pet)
+        loss = F.mse_loss(self(ct), self._enc(pet))
         self.log('val_loss', loss, on_epoch=True, sync_dist=True, batch_size=ct.size(0))
         return loss
 
@@ -77,19 +91,24 @@ class PosteriorMeanModule(pl.LightningModule):
 
 def main():
     parser = C.add_common_args(argparse.ArgumentParser())
+    parser.add_argument('--space', type=str, default='pixel', choices=['pixel', 'latent'],
+                        help='latent -> train the posterior mean inside the frozen VQGAN latent '
+                             '(needs a config with model.VQGAN.params, e.g. PMRF-autoPET-latent.yaml)')
     args = parser.parse_args()
     pl.seed_everything(args.seed)
 
     cfg = C.load_config(args.config)
     train_ds, val_ds = C.build_datasets(cfg, args.data_root, args.max_samples)
-    print(f'train: {len(train_ds)}  val: {len(val_ds)}', flush=True)
+    print(f'space={args.space}  train: {len(train_ds)}  val: {len(val_ds)}', flush=True)
     train_loader, val_loader = C.build_dataloaders(train_ds, val_ds, args.batch_size, args.num_workers)
 
     unet_cfg = C.get_unet_cfg(cfg, args.base_ch)
+    vqgan_params = cfg['model']['VQGAN']['params'] if args.space == 'latent' else None
     model = PosteriorMeanModule(lr=args.lr, max_epochs=args.max_epochs,
-                                print_every=args.print_every, **unet_cfg)
+                                print_every=args.print_every,
+                                space=args.space, vqgan_params=vqgan_params, **unet_cfg)
 
-    ckpt_dir = 'checkpoints/PMRF_stage1'
+    ckpt_dir = 'checkpoints/PMRF_stage1' + ('_latent' if args.space == 'latent' else '')
     os.makedirs(ckpt_dir, exist_ok=True)
     logger = C.build_logger(args, cfg, 'CT2PET-PMRF', args.wandb_name or 'PMRF-stage1-PM',
                             {'stage': 'posterior_mean', **unet_cfg,

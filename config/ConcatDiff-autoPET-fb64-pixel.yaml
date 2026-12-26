@@ -1,0 +1,88 @@
+# Concatenation-conditioned diffusion in PIXEL space -- the pixel cell of the
+# (diffusion x concat-conditioning x space) axis.
+#
+# Same eps-prediction DDPM and same conditioning (CT concatenated to the noisy PET) as
+# config/ConcatDiff-autoPET-fb64-ganvq.yaml, but run directly on 1x64x64 images instead of the
+# 4x16x16 VQGAN latent. Pass --pixel so ConcatDiffusionModule skips the VQGAN and treats encode/
+# decode as identity (scale_factor stays 1). Only UNetParams change: image_size 16->64, in 8->2
+# (1 noisy PET + 1 CT), out 4->1. The VQGAN block is kept for schema compatibility but UNUSED.
+#
+#   setsid nohup .venv/bin/python training/train_concat_diffusion.py \
+#       --config config/ConcatDiff-autoPET-fb64-pixel.yaml --data-root data/processed_fullbody \
+#       --batch-size 8 --pixel --ckpt-dir checkpoints/ConcatDiff_pixel \
+#       --wandb-name ConcatDiff-pixel < /dev/null > logs/concatdiff_pixel.log 2>&1 &
+#
+# Sample + dump [0,1] .npy (the sampler reads the pixel flag from the checkpoint hparams):
+#   python sampling_eval/sample_concat_diffusion.py --config config/ConcatDiff-autoPET-fb64-pixel.yaml \
+#       --ckpt checkpoints/ConcatDiff_pixel/last.ckpt --num-steps 200 \
+#       --names-file config/test_manifest_fb64.txt --save-npy results/eval/concatdiff_pixel
+
+data:
+  dataset_name: 'CT2PET_autoPET_fullbody'
+  dataset_type: 'ct2pet_aligned'
+  dataset_config:
+    data_root: '/home/kacperzaleski/Projects/practical-work-CT2PET/data/processed_fullbody'
+    image_size: 64
+    channels: 1
+    to_normal: True
+    flip: True
+    max_pixel_cond: 1.0
+    max_pixel_ori: 1.0
+    max_samples:
+      train: 5000
+      val: 800
+      test: 1000
+
+model:
+  # UNUSED in pixel mode (kept so main() can read cfg['model']['VQGAN']['params'] without KeyError).
+  VQGAN:
+    params:
+      ddconfig:
+        attn_resolutions: []
+        ch: 128
+        ch_mult: !!python/tuple [1, 2, 4]
+        double_z: False
+        dropout: 0.0
+        in_channels: 1
+        out_ch: 1
+        num_res_blocks: 2
+        resolution: 64
+        z_channels: 4
+      embed_dim: 4
+      n_embed: 8192
+      lossconfig:
+        target: torch.nn.Identity
+      ckpt_path: null
+
+  # Denoiser — OpenAI UNetModel in pixel space. in=2 (1 noisy PET + 1 CT context;
+  # condition_key=concat concatenates context internally), out=1, image_size=64.
+  UNetParams:
+    image_size: 64
+    in_channels: 2
+    out_channels: 1
+    model_channels: 64
+    num_res_blocks: 2
+    attention_resolutions: !!python/tuple []
+    channel_mult: !!python/tuple [1, 2, 4]
+    num_heads: 1
+    num_head_channels: -1
+    condition_key: concat
+    context_dim: null
+    use_spatial_transformer: False
+    use_scale_shift_norm: True
+    resblock_updown: True
+    conv_resample: True
+    dims: 2
+
+  diffusion:
+    num_timesteps: 1000
+    beta_start: 0.0001
+    beta_end: 0.02
+    sample_step: 200
+
+wandb:
+  project: 'CT2PET-ConcatDiff'
+  entity: null
+  name: 'ConcatDiff-pixel'
+  notes: 'Concat-conditioned diffusion (Diffusion 2) in PIXEL space'
+  log_frequency: 100

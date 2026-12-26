@@ -31,13 +31,21 @@ import pmrf_common as C
 
 class ConcatDiffusionModule(pl.LightningModule):
     def __init__(self, vqgan_params, unet_params, diff_params, lr=5e-4,
-                 max_epochs=100, print_every=20):
+                 max_epochs=100, print_every=20, pixel=False):
         super().__init__()
         self.save_hyperparameters()
-        # Frozen VQGAN (loads its own ckpt via VQModel.__init__ -> init_from_ckpt).
-        self.vqgan = VQModel(**vars(dict2namespace(vqgan_params))).eval()
-        for p in self.vqgan.parameters():
-            p.requires_grad_(False)
+        # pixel=True is the pixel-space cell of the ablation: the DDPM runs directly on the
+        # 1x64x64 images with the CT image concatenated (no VQGAN, no latent scaling). The
+        # GaussianDiffusion and UNetModel code are shape/channel-agnostic, so only encode/decode
+        # and _latents change (config sets in_channels=2, out_channels=1, image_size=64).
+        self.pixel = pixel
+        if not pixel:
+            # Frozen VQGAN (loads its own ckpt via VQModel.__init__ -> init_from_ckpt).
+            self.vqgan = VQModel(**vars(dict2namespace(vqgan_params))).eval()
+            for p in self.vqgan.parameters():
+                p.requires_grad_(False)
+        else:
+            self.vqgan = None
         self.unet = UNetModel(**unet_params)
         self.diffusion = GaussianDiffusion(
             num_timesteps=diff_params['num_timesteps'],
@@ -50,6 +58,15 @@ class ConcatDiffusionModule(pl.LightningModule):
         # LDM-style latent scaling: set on the first training batch, persisted as a
         # buffer so sampling reuses it. (On resume it reloads; recompute is skipped.)
         self.register_buffer('scale_factor', torch.tensor(1.0))
+        # Pixel space needs full standardisation (centre + unit variance), not just 1/std. PET is
+        # ~98% background, so its pixel mean is far from zero (~-0.98) and its std is tiny (~0.06);
+        # a standard eps-DDPM noise schedule assumes ~unit-variance, zero-mean data, so the raw
+        # pixels must be standardised (x0 and the CT condition separately) or the reverse process
+        # diverges. The VQGAN supplies this implicitly in latent space; here it is made explicit.
+        self.register_buffer('x0_mean', torch.tensor(0.0))
+        self.register_buffer('x0_std', torch.tensor(1.0))
+        self.register_buffer('cond_mean', torch.tensor(0.0))
+        self.register_buffer('cond_std', torch.tensor(1.0))
         self._scale_set = False
         self._t = time.time()
 
@@ -57,11 +74,15 @@ class ConcatDiffusionModule(pl.LightningModule):
     # encode, normalize_latent=False; quantize on decode). ---
     @torch.no_grad()
     def encode(self, x):
+        if self.pixel:
+            return x
         h = self.vqgan.encoder(x)
         return self.vqgan.quant_conv(h)
 
     @torch.no_grad()
     def decode(self, latent):
+        if self.pixel:
+            return latent
         quant, _, _ = self.vqgan.quantize(latent)
         return self.vqgan.decode(quant)
 
@@ -75,10 +96,35 @@ class ConcatDiffusionModule(pl.LightningModule):
             x0 = self.encode(pet)
             cond = self.encode(ct)
         if not self._scale_set:
-            self.scale_factor.fill_(1.0 / x0.std().clamp(min=1e-6))
+            if self.pixel:
+                self.x0_mean.fill_(x0.mean()); self.x0_std.fill_(x0.std().clamp(min=1e-6))
+                self.cond_mean.fill_(cond.mean()); self.cond_std.fill_(cond.std().clamp(min=1e-6))
+                print(f'[concatdiff-pixel] standardise x0 mean={self.x0_mean.item():.4f} '
+                      f'std={self.x0_std.item():.4f}; cond mean={self.cond_mean.item():.4f} '
+                      f'std={self.cond_std.item():.4f}', flush=True)
+            else:
+                self.scale_factor.fill_(1.0 / x0.std().clamp(min=1e-6))
+                print(f'[concatdiff] scale_factor = {self.scale_factor.item():.4f}', flush=True)
             self._scale_set = True
-            print(f'[concatdiff] scale_factor = {self.scale_factor.item():.4f}', flush=True)
+        if self.pixel:
+            return (x0 - self.x0_mean) / self.x0_std, (cond - self.cond_mean) / self.cond_std
         return x0 * self.scale_factor, cond * self.scale_factor
+
+    @torch.no_grad()
+    def cond_input(self, ct):
+        """CT image -> conditioning tensor the UNet expects (standardised for pixel, scaled for
+        latent). Mirrors the cond branch of _latents so the sampler matches training exactly."""
+        cond = self.encode(ct)
+        if self.pixel:
+            return (cond - self.cond_mean) / self.cond_std
+        return cond * self.scale_factor
+
+    @torch.no_grad()
+    def to_image(self, sample):
+        """Model sample -> [-1,1] PET image (undo x0 standardisation/scaling, then decode)."""
+        if self.pixel:
+            return sample * self.x0_std + self.x0_mean
+        return self.decode(sample / self.scale_factor)
 
     def training_step(self, batch, batch_idx):
         ct, pet = self._unpack(batch)
@@ -117,6 +163,10 @@ def main():
     parser.set_defaults(config='config/ConcatDiff-autoPET-fb64.yaml')
     parser.add_argument('--ckpt-dir', default='checkpoints/ConcatDiff',
                         help='where to write checkpoints (use a fresh dir for the GAN-VQGAN rerun)')
+    parser.add_argument('--pixel', action='store_true',
+                        help='pixel-space cell of the ablation: run the DDPM directly on 1x64x64 '
+                             'images (no VQGAN). Requires a config with UNetParams in=2/out=1/'
+                             'image_size=64 (config/ConcatDiff-autoPET-fb64-pixel.yaml).')
     args = parser.parse_args()
     pl.seed_everything(args.seed)
 
@@ -130,9 +180,28 @@ def main():
     diff_params = dict(cfg['model']['diffusion'])
     model = ConcatDiffusionModule(vqgan_params, unet_params, diff_params,
                                   lr=args.lr, max_epochs=args.max_epochs,
-                                  print_every=args.print_every)
+                                  print_every=args.print_every, pixel=args.pixel)
     n_unet = sum(p.numel() for p in model.unet.parameters())
     print(f'UNet denoiser params: {n_unet / 1e6:.2f}M (lighter than CPDM by design)', flush=True)
+
+    # Pixel: precompute standardisation stats over ~50 batches (first-batch std is far too noisy
+    # for background-dominated PET) and freeze them into the buffers before training. Persisted in
+    # the checkpoint, so sampling reuses the identical transform.
+    if args.pixel:
+        n = 0; sx = sx2 = sc = sc2 = 0.0
+        for i, ((pet, _), (ct, _)) in enumerate(train_loader):
+            n += pet.numel()
+            sx += float(pet.sum()); sx2 += float((pet ** 2).sum())
+            sc += float(ct.sum());  sc2 += float((ct ** 2).sum())
+            if i >= 49:
+                break
+        xm = sx / n; xs = max((sx2 / n - xm ** 2) ** 0.5, 1e-6)
+        cm = sc / n; cs = max((sc2 / n - cm ** 2) ** 0.5, 1e-6)
+        model.x0_mean.fill_(xm); model.x0_std.fill_(xs)
+        model.cond_mean.fill_(cm); model.cond_std.fill_(cs)
+        model._scale_set = True
+        print(f'[concatdiff-pixel] standardisation over {n} px: '
+              f'x0 mean={xm:.4f} std={xs:.4f}; cond mean={cm:.4f} std={cs:.4f}', flush=True)
 
     ckpt_dir = args.ckpt_dir
     os.makedirs(ckpt_dir, exist_ok=True)

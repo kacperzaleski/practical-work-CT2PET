@@ -70,10 +70,10 @@ def main():
     with torch.no_grad():
         for (pet, names), (ct, _) in loader:
             ct, pet = ct.to(device), pet.to(device)
-            cond = model.encode(ct) * model.scale_factor
+            cond = model.cond_input(ct)
             shape = (ct.size(0), cond.size(1), cond.size(2), cond.size(3))
             lat = model.diffusion.ddim_sample(model.unet, shape, cond, steps, device)
-            pred = model.decode(lat / model.scale_factor).clamp(-1, 1)
+            pred = model.to_image(lat).clamp(-1, 1)
             if args.save_npy:
                 pred01 = (pred * 0.5 + 0.5).clamp(0, 1).cpu().numpy()
                 gt01 = (pet * 0.5 + 0.5).clamp(0, 1).cpu().numpy()

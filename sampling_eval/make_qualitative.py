@@ -23,18 +23,19 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 CT_DIR = 'data/processed_fullbody/test/CT'
-# (column label -> dir of [0,1] preds), left-to-right. PM is the distortion
-# anchor; then the 2x2 (2 diffusion, 2 flow); GT last.
+# (column label -> dir of [0,1] preds), left-to-right. The main-text figure shows the PIXEL-space
+# variant of every model (the headline representation; the latent variants and the full 2x2x2 are
+# in the family-grouped appendix figures made by make_qualitative_family.py). PM is the distortion
+# anchor; then the four generators (2 diffusion, 2 flow); GT last. Every column is pixel space, so
+# the (pixel) suffix is stated once in the caption rather than repeated per column.
 MODELS = [
-    ('Posterior mean', 'results/eval/pm/pred'),
-    # CPDM = the focal-attention fine-tune (the current better model; FID 79.7 vs the
-    # blob run's 87.1). The blob-vs-focal contrast lives in thesis/figures/appendix_cpdm.png.
-    ('CPDM', 'results/CT2PET_autoPET_fullbody/CPDM_focal/sample_to_eval/200'),
-    ('Concat-diffusion', 'results/eval/concatdiff/pred'),
-    ('Concat-flow', 'results/eval/cond/pred'),
-    ('PMRF', 'results/eval/pmrf/pred'),
+    ('Posterior\nmean', 'results/eval/pm_pix/pred'),
+    ('CPDM', 'results/eval/cpdm_pix/pred'),
+    ('Concat-\ndiffusion', 'results/eval/concatdiff_pix/pred'),
+    ('Concat-\nflow', 'results/eval/cflow_pix/pred'),
+    ('PMRF', 'results/eval/pmrf_pix/pred'),
 ]
-GT_DIR = 'results/eval/pm/gt'
+GT_DIR = 'results/eval/pm_pix/gt'
 OUT = 'thesis/figures/qualitative.png'
 OUT_SHORT = 'thesis/figures/qualitative_short.png'  # 1 high + 1 med row, for inline use
 N_HIGH = 3       # highest GT lesion fraction

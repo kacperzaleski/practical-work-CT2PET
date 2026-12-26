@@ -37,7 +37,7 @@ import matplotlib.pyplot as plt
 OUTDIR = 'thesis/figures'
 CURVES_DIR = 'logs/curves'
 ENTITY = 'teamchaspi'
-CPDM_TB = 'results/CT2PET_autoPET_fullbody/CPDM_focal_scratch/log'
+CPDM_TB = 'results/CT2PET_autoPET_fullbody/CPDM_ganvq_focal/log'  # the evaluated GAN-VQGAN latent run
 CPDM_ITERS_PER_EPOCH = 625  # max_samples.train 5000 / batch 8 (see the CPDM fb64 config)
 
 # model key -> (wandb project, run id). The three Lightning generators + PM anchor.
@@ -155,8 +155,6 @@ def main():
         e, tr, val = c
         panel(a[idx], title, e, tr, e, val)
 
-    fig.suptitle('Training and validation loss of the four generators '
-                 '(log scale; objectives differ, so compare shapes not levels)', fontsize=12)
     fig.tight_layout()
     fig.savefig(f'{OUTDIR}/training_losses.png', dpi=130, bbox_inches='tight'); plt.close(fig)
     print(f'wrote {OUTDIR}/training_losses.png')

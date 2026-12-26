@@ -31,8 +31,8 @@ ATT_FOCAL = f'{ROOT}/AttentionMaps_focal'
 PM_DIR = 'results/eval/pm/pred'
 PMRF_DIR = 'results/eval/pmrf/pred'
 GT_DIR = 'results/eval/pm/gt'
-CPDM_BLOB = 'results/CT2PET_autoPET_fullbody/CPDM/sample_to_eval/200'
-CPDM_FOCAL = 'results/CT2PET_autoPET_fullbody/CPDM_focal/sample_to_eval/200'
+# The evaluated CPDM is the adversarial-VQGAN focal-attention run (the model in every results table).
+CPDM_FOCAL = 'results/CT2PET_autoPET_fullbody/CPDM_ganvq_focal/sample_to_eval/200'
 OUTDIR = 'thesis/figures'
 SUV_MAX = 32.0
 N_HIGH, N_MED = 4, 2
@@ -135,25 +135,21 @@ def main():
     panel('appendix_pmrf_row.png', ['CT', 'Posterior mean', 'PMRF', 'Ground truth'],
           rows[:1], kinds[:1], render_pmrf)
 
-    # ---- appendix_cpdm.png ----
-    common = names_in(GT_DIR, CT_DIR, ATT_BLOB, ATT_FOCAL, CPDM_BLOB, CPDM_FOCAL)
+    # ---- appendix_cpdm.png (focal-attention CPDM only; the blob variant is not part of the study) ----
+    common = names_in(GT_DIR, CT_DIR, ATT_FOCAL, CPDM_FOCAL)
     rows, kinds = select_rows(sorted(common))
     print('cpdm rows:', [patient(n) for n in rows])
 
     def render_cpdm(nm):
         gt = load01(os.path.join(GT_DIR, nm)); vmax = max(float(np.percentile(gt, 99.5)), 0.12)
-        att_b = np.load(os.path.join(ATT_BLOB, nm)).astype(np.float32).squeeze()
         att_f = np.load(os.path.join(ATT_FOCAL, nm)).astype(np.float32).squeeze()
         atten = attenuation_map(np.load(os.path.join(CT_DIR, nm)).astype(np.float32).squeeze())
         return [(ct01(nm), 'gray', 0, 1),
                 (atten, 'bone', float(atten.min()), float(atten.max())),
-                (att_b, 'viridis', 0, 1),
                 (att_f, 'viridis', 0, 1),
-                (load01(os.path.join(CPDM_BLOB, nm)), 'hot', 0, vmax),
                 (load01(os.path.join(CPDM_FOCAL, nm)), 'hot', 0, vmax),
                 (gt, 'hot', 0, vmax)]
-    cpdm_cols = ['CT', 'Attenuation', 'Blob attention', 'Focal attention',
-                 'Blob CPDM', 'Focal CPDM', 'Ground truth']
+    cpdm_cols = ['CT', 'Attenuation', 'Focal attention', 'CPDM', 'Ground truth']
     panel('appendix_cpdm.png', cpdm_cols, rows, kinds, render_cpdm)
     # single representative row for inline use in the body (highest-uptake slice)
     panel('appendix_cpdm_row.png', cpdm_cols, rows[:1], kinds[:1], render_cpdm)
